@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The two examples and notebook from DictionaryEmptyIllustration.tsx. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/spellings"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@drawable/word_notebook"
+    android:minHeight="184dp"
+    android:orientation="vertical"
+    android:gravity="center_vertical"
+    android:paddingHorizontal="16dp"
+    android:importantForAccessibility="noHideDescendants"
+    android:layoutDirection="ltr"
+    android:visibility="gone">
+    <TextView
+        style="@style/SpellingExample"
+        android:text="@string/example_app" />
+    <TextView
+        style="@style/SpellingExample"
+        android:layout_gravity="end"
+        android:layout_marginTop="84dp"
+        android:text="@string/example_name" />
+</LinearLayout>

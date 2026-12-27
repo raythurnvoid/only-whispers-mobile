@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/marble"
+    android:fillViewport="true"
+    android:fitsSystemWindows="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+
+        <include layout="@layout/pair_header" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="18dp"
+            android:background="@drawable/stone_panel"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <TextView
+                android:id="@+id/message"
+                style="@style/Reading"
+                android:layout_width="match_parent"
+                android:accessibilityLiveRegion="polite"
+                android:gravity="center" />
+
+            <LinearLayout
+                android:id="@+id/found"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+
+            <LinearLayout
+                android:id="@+id/compare"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/digits"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:autoSizeMaxTextSize="56sp"
+                    android:autoSizeTextType="uniform"
+                    android:fontFamily="monospace"
+                    android:gravity="center"
+                    android:maxLines="1"
+                    android:minHeight="96dp"
+                    android:textColor="@color/ink"
+                    android:textSize="48sp" />
+
+                <Button
+                    android:id="@+id/same"
+                    style="@style/StoneButton.Primary"
+                    android:text="@string/codes_match" />
+
+                <Button
+                    android:id="@+id/other"
+                    style="@style/StoneButton"
+                    android:layout_marginTop="8dp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <Button
+            android:id="@+id/scan"
+            style="@style/Tool"
+            android:layout_marginTop="8dp"
+            android:layout_width="wrap_content"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginBottom="8dp"
+            android:paddingHorizontal="20dp"
+            android:text="@string/scan" />
+    </LinearLayout>
+</ScrollView>

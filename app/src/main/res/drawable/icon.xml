@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/night_background" />
+    <!-- Scale with the launcher so both wreaths fit the 66dp safe circle. -->
+    <foreground>
+        <inset android:drawable="@drawable/night_mark" android:inset="18%" />
+    </foreground>
+    <monochrome>
+        <inset android:drawable="@drawable/brand_mark" android:inset="15%" />
+    </monochrome>
+</adaptive-icon>

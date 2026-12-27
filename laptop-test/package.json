@@ -1,0 +1,19 @@
+{
+  "name": "only-whispers-mobile-laptop-test",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Test program for the laptop. It answers every dictation with \"hello test\".",
+  "main": "main.mjs",
+  "packageManager": "pnpm@12.14.0",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test receiver.test.mjs near.test.mjs"
+  },
+  "dependencies": {
+    "@number0/iroh": "2.0.0",
+    "qrcode": "1.5.4"
+  },
+  "devDependencies": {
+    "electron": "41.10.7"
+  }
+}

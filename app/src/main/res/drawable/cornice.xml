@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="168dp" android:height="4dp"
+    android:viewportWidth="420" android:viewportHeight="10">
+    <!-- The desktop title bar uses the same egg-and-dart border. -->
+    <path android:fillColor="@color/ornament" android:fillAlpha="1"
+        android:pathData="M0 0H420v1H0ZM0 9H420v1H0Z" />
+    <path android:strokeColor="@color/ornament" android:strokeWidth="1" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M3 2q0 6 4 6t4 -6M0 3v3 M17 2q0 6 4 6t4 -6M14 3v3 M31 2q0 6 4 6t4 -6M28 3v3 M45 2q0 6 4 6t4 -6M42 3v3 M59 2q0 6 4 6t4 -6M56 3v3 M73 2q0 6 4 6t4 -6M70 3v3 M87 2q0 6 4 6t4 -6M84 3v3 M101 2q0 6 4 6t4 -6M98 3v3 M115 2q0 6 4 6t4 -6M112 3v3 M129 2q0 6 4 6t4 -6M126 3v3 M143 2q0 6 4 6t4 -6M140 3v3 M157 2q0 6 4 6t4 -6M154 3v3 M171 2q0 6 4 6t4 -6M168 3v3 M185 2q0 6 4 6t4 -6M182 3v3 M199 2q0 6 4 6t4 -6M196 3v3 M213 2q0 6 4 6t4 -6M210 3v3 M227 2q0 6 4 6t4 -6M224 3v3 M241 2q0 6 4 6t4 -6M238 3v3 M255 2q0 6 4 6t4 -6M252 3v3 M269 2q0 6 4 6t4 -6M266 3v3 M283 2q0 6 4 6t4 -6M280 3v3 M297 2q0 6 4 6t4 -6M294 3v3 M311 2q0 6 4 6t4 -6M308 3v3 M325 2q0 6 4 6t4 -6M322 3v3 M339 2q0 6 4 6t4 -6M336 3v3 M353 2q0 6 4 6t4 -6M350 3v3 M367 2q0 6 4 6t4 -6M364 3v3 M381 2q0 6 4 6t4 -6M378 3v3 M395 2q0 6 4 6t4 -6M392 3v3 M409 2q0 6 4 6t4 -6M406 3v3" />
+</vector>

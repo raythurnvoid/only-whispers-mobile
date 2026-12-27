@@ -1,0 +1,25 @@
+name = "only-whispers-relay"
+main = "src/index.ts"
+compatibility_date = "2026-08-01"
+workers_dev = true
+preview_urls = false
+
+[vars]
+# IDs of the allowed devices, with commas. Empty = nobody.
+DEVICES = ""
+
+# A new list cuts all connections at once, so a removed device must log in again.
+[durable_objects.code_update_strategy]
+mode = "immediate"
+
+# No logs at Cloudflare.
+[observability]
+enabled = false
+
+[[durable_objects.bindings]]
+name = "RELAY"
+class_name = "Relay"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Relay"]

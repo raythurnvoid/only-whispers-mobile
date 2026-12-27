@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Laurel paths from the desktop app's laurel.tsx. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="32dp"
+    android:height="32dp"
+    android:viewportWidth="1024"
+    android:viewportHeight="1024">
+    <group>
+        <path android:pathData="M574 789A300 318 0 0 1 353 208" android:strokeColor="@color/laurel" android:strokeWidth="22" />
+        <path android:pathData="M399 772Q346 835 257 807Q323 740 399 772ZM320 723Q254 765 180 712Q261 671 320 723ZM262 654Q189 674 136 605Q221 590 262 654ZM225 570Q152 569 122 491Q205 500 225 570ZM212 479Q145 459 137 380Q211 410 212 479ZM225 387Q168 352 182 277Q242 323 225 387ZM261 304Q219 257 251 191Q294 250 261 304ZM353 208Q375 149 447 146Q416 212 353 208Z" android:fillColor="@color/laurel" />
+        <path android:pathData="M399 772Q335 744 337 665Q407 703 399 772ZM320 723Q270 678 296 606Q348 662 320 723ZM262 654Q228 599 272 539Q304 605 262 654ZM225 570Q208 510 264 467Q277 537 225 570ZM212 479Q212 420 275 394Q269 462 212 479ZM225 387Q240 333 305 326Q281 386 225 387ZM261 304Q289 258 350 269Q313 318 261 304Z" android:fillColor="@color/laurel" android:fillAlpha="0.78" />
+    </group>
+    <group android:scaleX="-1" android:translateX="1024">
+        <path android:pathData="M574 789A300 318 0 0 1 353 208" android:strokeColor="@color/laurel" android:strokeWidth="22" />
+        <path android:pathData="M399 772Q346 835 257 807Q323 740 399 772ZM320 723Q254 765 180 712Q261 671 320 723ZM262 654Q189 674 136 605Q221 590 262 654ZM225 570Q152 569 122 491Q205 500 225 570ZM212 479Q145 459 137 380Q211 410 212 479ZM225 387Q168 352 182 277Q242 323 225 387ZM261 304Q219 257 251 191Q294 250 261 304ZM353 208Q375 149 447 146Q416 212 353 208Z" android:fillColor="@color/laurel" />
+        <path android:pathData="M399 772Q335 744 337 665Q407 703 399 772ZM320 723Q270 678 296 606Q348 662 320 723ZM262 654Q228 599 272 539Q304 605 262 654ZM225 570Q208 510 264 467Q277 537 225 570ZM212 479Q212 420 275 394Q269 462 212 479ZM225 387Q240 333 305 326Q281 386 225 387ZM261 304Q289 258 350 269Q313 318 261 304Z" android:fillColor="@color/laurel" android:fillAlpha="0.78" />
+    </group>
+    <path android:fillColor="@color/mark_mic" android:pathData="M434 340a78 78 0 0 1 156 0v106a78 78 0 0 1 -156 0Z M499 592h26v120h-26Z M439 700h146a17 17 0 0 1 0 34h-146a17 17 0 0 1 0 -34Z" />
+    <path android:pathData="M384 430v36a128 128 0 0 0 256 0v-36" android:strokeColor="@color/mark_mic" android:strokeWidth="34" android:strokeLineCap="round" />
+</vector>

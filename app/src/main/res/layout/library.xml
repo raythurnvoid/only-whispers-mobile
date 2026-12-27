@@ -1,0 +1,218 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/library"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/marble"
+    android:importantForAutofill="noExcludeDescendants"
+    android:importantForContentCapture="noExcludeDescendants"
+    android:orientation="vertical">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:paddingHorizontal="16dp"
+        android:paddingVertical="6dp">
+        <TextView
+            style="@style/Stone"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:drawableStart="@drawable/brand_mark"
+            android:drawablePadding="6dp"
+            android:gravity="center_vertical"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="@string/app_name"
+            android:textAllCaps="true"
+            android:textSize="14sp" />
+        <Button
+            android:id="@+id/computer"
+            style="@style/StoneButton"
+            android:layout_width="wrap_content"
+            android:drawableStart="@drawable/laptop"
+            android:drawableEnd="@drawable/chevron_down"
+            android:drawablePadding="6dp"
+            android:drawableTint="@color/laurel"
+            android:ellipsize="end"
+            android:fontFamily="@font/ebgaramond"
+            android:maxWidth="204dp"
+            android:maxLines="2"
+            android:textAllCaps="false"
+            android:textSize="18sp" />
+    </LinearLayout>
+    <View android:layout_width="match_parent" android:layout_height="8dp" android:background="@drawable/cornice" />
+
+    <FrameLayout
+        android:id="@+id/body"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+        <LinearLayout
+            android:id="@+id/browse"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:orientation="vertical"
+            android:paddingHorizontal="18dp"
+            android:paddingTop="8dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical">
+                <TextView
+                    android:id="@+id/heading"
+                    style="@style/Stone"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:accessibilityHeading="true" />
+                <Button
+                    android:id="@+id/new_text"
+                    style="@style/Tool"
+                    android:contentDescription="@string/new_transcript"
+                    android:drawableTop="@drawable/plus"
+                    android:drawableTint="@color/ink"
+                    android:gravity="center"
+                    android:visibility="gone" />
+                <Button
+                    android:id="@+id/more"
+                    style="@style/Tool"
+                    android:contentDescription="@string/more_actions"
+                    android:drawableTop="@drawable/menu"
+                    android:drawableTint="@color/ink"
+                    android:gravity="center" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/word_bar"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:visibility="gone">
+                <com.raythurnvoid.onlywhispers.PrivateInput
+                    android:id="@+id/query"
+                    style="@style/PrivateField"
+                    android:hint="@string/find_words"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:maxLines="3" />
+                <Button
+                    android:id="@+id/add_words"
+                    style="@style/StoneButton.Primary"
+                    android:layout_width="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:text="@string/add_word" />
+            </LinearLayout>
+            <TextView
+                android:id="@+id/word_help"
+                style="@style/Reading"
+                android:paddingTop="4dp"
+                android:text="@string/word_help"
+                android:textSize="16sp"
+                android:textColor="@color/muted_ink"
+                android:visibility="gone" />
+            <TextView
+                android:id="@+id/notice"
+                style="@style/Reading"
+                android:accessibilityLiveRegion="polite"
+                android:gravity="center"
+                android:paddingVertical="10dp"
+                android:visibility="gone" />
+            <Button
+                android:id="@+id/reconnect"
+                style="@style/StoneButton"
+                android:visibility="gone" />
+            <Button
+                android:id="@+id/newer"
+                style="@style/Tool"
+                android:text="@string/newer"
+                android:visibility="gone" />
+            <TextView
+                android:id="@+id/day"
+                style="@style/Stone"
+                android:paddingVertical="6dp"
+                android:textColor="@color/muted_ink"
+                android:textSize="14sp"
+                android:visibility="gone" />
+            <ScrollView
+                android:id="@+id/first_run"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:fillViewport="true"
+                android:visibility="gone">
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:orientation="vertical"
+                    android:paddingVertical="16dp">
+                    <include layout="@layout/empty_spellings" />
+                    <ImageView
+                        android:id="@+id/ledger"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:adjustViewBounds="true"
+                        android:importantForAccessibility="no"
+                        android:maxHeight="160dp"
+                        android:src="@drawable/ledger" />
+                    <TextView
+                        android:id="@+id/first_title"
+                        style="@style/Stone"
+                        android:gravity="center"
+                        android:layout_marginTop="22dp"
+                        android:textSize="17sp" />
+                    <TextView
+                        android:id="@+id/first_help"
+                        style="@style/Reading"
+                        android:gravity="center"
+                        android:layout_marginTop="10dp"
+                        android:paddingHorizontal="28dp"
+                        android:textColor="@color/muted_ink" />
+                </LinearLayout>
+            </ScrollView>
+            <ListView
+                android:id="@+id/items"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:divider="@color/line"
+                android:dividerHeight="1dp"
+                android:saveEnabled="false" />
+            <Button
+                android:id="@+id/record"
+                style="@style/StoneButton.Primary"
+                android:drawableStart="@drawable/speak"
+                android:drawableTint="#fffaf3"
+                android:minHeight="54dp"
+                android:layout_marginVertical="10dp"
+                android:text="@string/record"
+                android:visibility="gone" />
+        </LinearLayout>
+    </FrameLayout>
+
+    <View android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/line" />
+    <LinearLayout
+        android:id="@+id/tabs"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingHorizontal="18dp"
+        android:paddingVertical="8dp">
+        <Button
+            android:id="@+id/home"
+            style="@style/Tool"
+            android:drawableStart="@drawable/home_mark"
+            android:drawablePadding="6dp"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:text="@string/home" />
+        <Button
+            android:id="@+id/words"
+            style="@style/Tool"
+            android:drawableStart="@drawable/book_mark"
+            android:drawablePadding="6dp"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:text="@string/dictionary" />
+    </LinearLayout>
+</LinearLayout>

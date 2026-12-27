@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="DialogBase" parent="@android:style/Theme.Material.Dialog.Alert" />
+    <color name="problem">#ffa996</color>
+    <item type="drawable" name="marble">@drawable/night_background</item>
+    <color name="ink">#f1e6d3</color>
+    <color name="ornament">#99774d</color>
+    <color name="tab_stone">#432813</color>
+    <color name="tab_ink">#ffb16e</color>
+    <color name="laurel">#8fae5c</color>
+    <color name="mark_mic">#f1e6d3</color>
+    <color name="muted_ink">#b39e86</color>
+    <color name="paper">#251c15</color>
+    <color name="line">#4a3a2b</color>
+</resources>

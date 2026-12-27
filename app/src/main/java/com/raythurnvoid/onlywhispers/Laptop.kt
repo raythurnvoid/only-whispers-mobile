@@ -1,0 +1,474 @@
+package com.raythurnvoid.onlywhispers
+
+import android.content.Context
+import android.os.Build
+import computer.iroh.Connection
+import computer.iroh.Endpoint
+import computer.iroh.EndpointAddr
+import computer.iroh.EndpointOptions
+import computer.iroh.IrohAndroid
+import computer.iroh.IrohException
+import computer.iroh.RecvStream
+import computer.iroh.RelayConfig
+import computer.iroh.RelayMap
+import computer.iroh.RelayMode
+import computer.iroh.SecretKey
+import computer.iroh.SendStream
+import computer.iroh.presetMinimal
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.channels.ReceiveChannel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONObject
+import java.nio.ByteBuffer
+
+/** No paired laptop can be reached, or it stopped answering. */
+class NoAnswerException : Exception()
+
+/** The laptop answered the search, but not the connection. */
+class NoConnectionException(val laptop: String) : Exception()
+
+/** The laptop does not know the key of this phone. */
+class UnknownPhoneException(val laptop: String) : Exception()
+
+/** The code of the QR code is wrong, too old or was used already. */
+class OldCodeException : Exception()
+
+/** Pairing nearby ended without a pairing: the laptop refused it, or sent something wrong. */
+class NotPairedException : Exception()
+
+/** The user said that the digits are not the same. */
+class OtherDigitsException : Exception()
+
+/** The connection was lost while pairing nearby. */
+class LostPairingException : Exception()
+
+/** The connection was lost before the user tapped Stop, so the laptop makes no text. */
+class LostSoundException : Exception()
+
+/** The user tapped Stop, but the text did not come. If the laptop has all the sound, it keeps the text. */
+class NoTextException(val laptop: String, val connectionLost: Boolean, val laptopHasSound: Boolean) : Exception()
+
+/** The laptop could not make a text from the sound. */
+class LaptopException(val code: String) : Exception(code)
+
+internal fun libraryFailure(reason: String?, name: String, error: Exception): Exception = when {
+    error is CancellationException -> error
+    reason?.contains("unknown device") == true -> UnknownPhoneException(name)
+    reason?.contains("too many") == true -> LaptopException("busy")
+    else -> error
+}
+
+/** An open connection to a paired laptop. The message contract is in CONTRACT.md. */
+class Laptop private constructor(
+    val paired: PairedLaptop,
+    private val endpoint: Endpoint,
+    private val connection: Connection,
+) {
+    /** iroh keeps its UDP ports open until all these objects are closed. */
+    private val objects = mutableListOf<AutoCloseable>(connection, endpoint)
+
+    /** "direct" on the same network, "relay" when a server between the devices passes the data on. */
+    val path: String
+        get() = connection.paths().firstOrNull { it.isSelected }?.let { if (it.isRelay) "relay" else "direct" } ?: "none"
+
+    /** Sends the sound while it is recorded. The text comes after the end of the sound. */
+    suspend fun dictate(sound: ReceiveChannel<ByteArray>, test: Boolean = false, pairing: Pairing? = null): String {
+        val reply = sendSound(sound, test = test)
+        if (reply.has("error")) throw LaptopException(reply.getString("error"))
+        val text = reply.getString("text")
+        pairing?.rememberRoute(paired.id, Tailscale.endpoint(reply.opt("tailscale")))
+        return text
+    }
+
+    internal suspend fun sendSound(
+        sound: ReceiveChannel<ByteArray>,
+        take: String? = null,
+        test: Boolean = false,
+        onStop: () -> Unit = {},
+    ): JSONObject = try {
+        val (send, recv) = openStream()
+        send.sendMessage(soundHeader(take, test))
+        for (part in sound) send.writeAll(part)
+        send.finish()
+        onStop()
+        val reply = recv.reply(REPLY_MS, take) ?: throw NoTextException(
+            paired.name,
+            connectionLost = connection.closeReason() != null,
+            // Not when the laptop closed the connection itself, because then it stops working on the text.
+            laptopHasSound = connection.closeReason().let { it == null || it.contains("timed out") } && send.hasAllSound(),
+        )
+        reply
+    } catch (error: Exception) {
+        if (connection.closeReason()?.contains("unknown device") == true) throw UnknownPhoneException(paired.name)
+        if (connection.closeReason()?.contains("too many") == true) throw LaptopException("busy")
+        if (error is IrohException && connection.closeReason() != null) throw LostSoundException()
+        throw error
+    }
+
+    /** Did the laptop confirm everything that was sent? This works also when the connection is lost. */
+    private suspend fun SendStream.hasAllSound(): Boolean = try {
+        withTimeoutOrNull(1_000) { stopped() == null } ?: false
+    } catch (_: IrohException) {
+        false
+    }
+
+    private suspend fun sendCode(code: String): PairedLaptop = try {
+        val (send, recv) = openStream()
+        send.sendMessage(JSONObject().put("code", code).put("name", Build.MODEL))
+        send.finish()
+        val reply = recv.reply(PAIR_MS) ?: throw NoAnswerException()
+        paired.copy(name = cleanName(reply.getString("name")), tailscale = Tailscale.endpoint(reply.opt("tailscale")))
+    } catch (error: Exception) {
+        if (connection.closeReason()?.contains("code not valid") == true) throw OldCodeException()
+        throw error
+    }
+
+    /**
+     * Pairing nearby. The order protects from somebody in the middle: the phone shows its random number only after the
+     * laptop sent its own, but it cannot change it any more. [isSame] shows the digits and returns the answer of the user.
+     */
+    private suspend fun compare(phoneId: String, isSame: suspend (String) -> Boolean): PairedLaptop = try {
+        val (send, recv) = openStream()
+        val random = newRandom()
+        send.sendMessage(JSONObject().put("commit", commitOf(random)))
+        val other = whileOpen { recv.message(PAIR_MS) }.getString("random")
+        if (!RANDOM.matches(other)) throw NotPairedException()
+        send.sendMessage(JSONObject().put("random", random))
+        val digits = pairingDigits(phoneId, connection.remoteId().toString(), random, other)
+        if (!whileOpen { isSame(digits) }) throw OtherDigitsException()
+        send.sendMessage(JSONObject().put("name", Build.MODEL))
+        val reply = whileOpen { recv.message(COMPARE_MS) }
+        val laptop = PairedLaptop(cleanName(reply.getString("name")), reply.getString("ticket"),
+            tailscale = Tailscale.endpoint(reply.opt("tailscale")))
+        if (laptop.id != connection.remoteId().toString()) throw NotPairedException()
+        laptop
+    } catch (error: Exception) {
+        throw when {
+            error is CancellationException || error is OtherDigitsException -> error
+            connection.closeReason() == null || connection.closeReason()!!.contains("not paired") -> NotPairedException()
+            else -> LostPairingException()
+        }
+    }
+
+    /**
+     * Stops the work at once when the connection ends. Also when the laptop opens a stream: a stranger could fill the
+     * memory of the phone with it.
+     */
+    private suspend fun <T> whileOpen(work: suspend () -> T): T = coroutineScope {
+        val watches = listOf(
+            launch {
+                connection.closed()
+                throw LostPairingException()
+            },
+            launch {
+                objects += connection.acceptBi()
+                throw NotPairedException()
+            },
+            launch {
+                objects += connection.acceptUni()
+                throw NotPairedException()
+            },
+        )
+        work().also { watches.forEach { it.cancel() } }
+    }
+
+    internal suspend fun checkVersion(route: Boolean = false): JSONObject {
+        val (send, recv) = openStream()
+        send.sendMessage(JSONObject().put("v", 1).put("op", if (route) "routeInfo" else "libraryInfo"))
+        send.finish()
+        val reply = recv.reply(PAIR_MS)
+        when {
+            connection.closeReason()?.contains("unknown device") == true -> throw UnknownPhoneException(paired.name)
+            connection.closeReason()?.contains("too many") == true || reply?.optString("error") == "busy" ->
+                throw LaptopException("busy")
+            reply?.optString("error") == "failed" -> throw LaptopException("update")
+            reply?.optJSONArray("library")?.optInt(0) == 1 -> return reply
+            else -> throw NoAnswerException()
+        }
+    }
+
+    internal fun libraryError(error: Exception) = libraryFailure(connection.closeReason(), paired.name, error)
+
+    internal suspend fun watchLibrary(): Nothing = try {
+        whileOpen { kotlinx.coroutines.awaitCancellation() }
+    } catch (error: Exception) {
+        throw libraryError(error)
+    }
+
+    internal suspend fun openStream(): Pair<SendStream, RecvStream> {
+        val stream = connection.openBi().also(objects::add)
+        return Pair(stream.send().also(objects::add), stream.recv().also(objects::add))
+    }
+
+    private suspend fun SendStream.sendMessage(message: JSONObject) {
+        val bytes = message.toString().toByteArray()
+        writeAll(ByteBuffer.allocate(4 + bytes.size).putInt(bytes.size).put(bytes).array())
+    }
+
+    /** One message of several on the same stream. */
+    private suspend fun RecvStream.message(timeMs: Long): JSONObject = withTimeoutOrNull(timeMs) {
+        val size = ByteBuffer.wrap(readExact(4u)).int
+        if (size !in 0..MAX_MESSAGE) throw NotPairedException()
+        JSONObject(String(readExact(size.toUInt())))
+    } ?: throw NotPairedException()
+
+    /** Null when the connection ends or the time is over. */
+    private suspend fun RecvStream.reply(timeMs: Long, take: String? = null): JSONObject? = try {
+        if (take == null) withTimeoutOrNull(timeMs) { readToEnd(MAX_REPLY) }?.let { JSONObject(String(it)) }
+        else withContext(Dispatchers.Default) { takeReply(take, ::readExact, ::readToEnd) }
+    } catch (_: IrohException) {
+        null
+    }
+
+    /** After a cancel the laptop throws the text away. It keeps the text when the connection only ends. */
+    suspend fun close(cancelled: Boolean = false) = if (cancelled) end(1, "cancelled") else end(0, "")
+
+    private suspend fun end(code: Long, reason: String) = withContext(NonCancellable) {
+        connection.close(code, reason.toByteArray())
+        endpoint.shutdown()
+        objects.forEach { it.close() }
+    }
+
+    companion object {
+        const val SAMPLE_RATE = 16_000
+        private const val DIRECT_MS = 3_000L
+        private const val RELAY_MS = 8_000L
+        // Pairing nearby tries only once. With weak Wi-Fi the first packets can get lost.
+        private const val NEAR_MS = 8_000L
+        private const val PAIR_MS = 10_000L
+        // On a slow laptop the cleanup of the text alone can take 30 seconds.
+        private const val REPLY_MS = 120_000L
+        private const val MAX_REPLY = 1_000_000u
+        private const val MAX_MESSAGE = 4_096
+        // The laptop ends the comparison after 120 seconds. It must always be the first.
+        private const val COMPARE_MS = 130_000L
+        private const val DICTATION = "only-whispers/dictation/1"
+        private const val PAIRING = "only-whispers/pair/1"
+        private const val PAIRING_NEAR = "only-whispers/pair-near/1"
+
+        internal fun soundHeader(take: String?, test: Boolean) = JSONObject()
+            .put("v", 1)
+            .put("audio", "pcm_s16le")
+            .put("rate", SAMPLE_RATE)
+            .put("channels", 1)
+            .put("language", "auto").apply {
+                if (test) put("test", true)
+                if (take != null) put("origin", "app").put("id", take).put("replyParts", 1)
+            }
+
+        /** The old answer starts with '{'. A part starts with a four-byte size. */
+        internal suspend fun takeReply(
+            id: String,
+            read: suspend (UInt) -> ByteArray,
+            end: suspend (UInt) -> ByteArray,
+        ): JSONObject {
+            var header = withTimeoutOrNull(REPLY_MS) { read(4u) } ?: throw NoAnswerException()
+            if (header[0] == '{'.code.toByte()) {
+                val rest = withTimeoutOrNull(REPLY_MS) { end(MAX_REPLY - 4u) } ?: throw NoAnswerException()
+                val reply = strictReply(header + rest)
+                if (reply.has("n") || reply.has("last")) throw NoAnswerException()
+                if (!reply.has("error") && (reply.opt("id") != id || reply.opt("text") !is String)) throw NoAnswerException()
+                return reply
+            }
+            val text = StringBuilder()
+            var n = 0L
+            while (true) {
+                val size = librarySize(header)
+                val part = strictReply(withTimeoutOrNull(30_000L) { read(size.toUInt()) } ?: throw NoAnswerException())
+                val value = part.opt("text") as? String ?: throw NoAnswerException()
+                if (part.opt("id") != id || part.opt("n") != n || value.isEmpty()) throw NoAnswerException()
+                text.append(value)
+                when (part.opt("last")) {
+                    true -> {
+                        val stored = part.opt("stored") as? Boolean ?: throw NoAnswerException()
+                        if (part.opt("language") != "en" || part.length() != (if (stored) 6 else 7)) throw NoAnswerException()
+                        if (!stored && part.opt("saveReason") !in listOf("history_off", "not_ready", "failed")) throw NoAnswerException()
+                        if (withTimeoutOrNull(30_000L) { end(1u).isEmpty() } != true) throw NoAnswerException()
+                        part.remove("n")
+                        part.remove("last")
+                        return part.put("text", text.toString())
+                    }
+                    false -> if (part.length() != 4) throw NoAnswerException()
+                    else -> throw NoAnswerException()
+                }
+                n++
+                header = withTimeoutOrNull(30_000L) { read(4u) } ?: throw NoAnswerException()
+            }
+        }
+
+        /** Connects to the first laptop of the list that works. */
+        suspend fun connect(context: Context, phoneKey: SecretKey, laptops: List<PairedLaptop>): Laptop =
+            connect(context, phoneKey, laptops, DICTATION)
+
+        internal suspend fun library(context: Context, pairing: Pairing, chosen: PairedLaptop): Laptop {
+            val key = pairing.phoneKey()
+            val target = listOf(chosen.current(pairing.laptops()))
+            try {
+                return connect(context, key, target, "only-whispers/library/1")
+            } catch (error: Exception) {
+                if (error !is NoConnectionException && error !is NoAnswerException) throw error
+                val probe = connect(context, key, target)
+                try {
+                    probe.checkVersion()
+                    throw NoAnswerException()
+                } finally {
+                    probe.close()
+                }
+            }
+        }
+
+        /** Shows the laptop the code of its QR code. Returns the laptop with its name. */
+        suspend fun pair(context: Context, phoneKey: SecretKey, laptop: PairedLaptop, code: String): PairedLaptop {
+            val connection = connect(context, phoneKey, listOf(laptop), PAIRING)
+            try {
+                return connection.sendCode(code)
+            } finally {
+                connection.close()
+            }
+        }
+
+        /**
+         * Pairs with a laptop from the open search, only on the same network. [isSame] shows the 6 digits and returns
+         * the answer of the user. [save] saves the laptop. Only then the laptop hears that it worked.
+         */
+        suspend fun pairNear(
+            context: Context,
+            phoneKey: SecretKey,
+            laptop: PairedLaptop,
+            isSame: suspend (String) -> Boolean,
+            save: (PairedLaptop) -> Unit,
+        ) {
+            IrohAndroid.installAndroidContext(context.applicationContext)
+            val connection = open(phoneKey, laptop, laptop.address, NEAR_MS, PAIRING_NEAR) ?: throw NoAnswerException()
+            var saved = false
+            try {
+                save(connection.compare(phoneKey.public().toString(), isSame))
+                saved = true
+            } finally {
+                if (saved) connection.end(0, "paired") else connection.close(cancelled = true)
+            }
+        }
+
+        private suspend fun connect(
+            context: Context,
+            phoneKey: SecretKey,
+            laptops: List<PairedLaptop>,
+            protocol: String,
+        ): Laptop {
+            IrohAndroid.installAndroidContext(context.applicationContext)
+            // A laptop gets a new address when the hotspot restarts, so ask for it each time.
+            val found = LaptopFinder.find(laptops.map { it.id })
+            return tryRoutes(laptops, found, protocol == PAIRING, { Tailscale.available(context, it) }) { laptop, address, time, silence ->
+                open(phoneKey, laptop, address, time, protocol, silence)
+            }
+        }
+
+        // Only a connection attempt can fall back. Once a stream is open, a
+        // missing reply must never repeat an action or send sound again.
+        internal suspend fun <T : Any> tryRoutes(
+            laptops: List<PairedLaptop>,
+            found: Map<String, String>,
+            pairing: Boolean,
+            vpn: (String) -> Boolean,
+            attempt: suspend (PairedLaptop, EndpointAddr, Long, () -> Unit) -> T?,
+        ): T {
+            var silent: String? = null
+            for (laptop in laptops) {
+                val address = found[laptop.id] ?: continue
+                // On the same network no relay is needed. The saved addresses are left out, because iroh can get stuck
+                // when several addresses of the laptop work at once. The answer can be wrong, so do not wait long.
+                val direct = EndpointAddr(laptop.address.id(), null, listOf(address))
+                // A QR code has no name yet.
+                val onSilence = { if (silent == null && laptop.name != "") silent = laptop.name }
+                attempt(laptop, direct, DIRECT_MS, onSilence)?.let { return it }
+            }
+            for (laptop in laptops) {
+                val addresses = laptop.address.directAddresses().filterNot { Tailscale.shared(it.substringBefore(':')) }
+                val relay = laptop.address.relayUrl()?.takeUnless { pairing }
+                if (addresses.isEmpty() && relay == null) continue
+                val saved = EndpointAddr(laptop.address.id(), relay, addresses)
+                attempt(laptop, saved, if (relay == null) DIRECT_MS else RELAY_MS) {}?.let { return it }
+            }
+            if (!pairing) for (laptop in laptops) {
+                val endpoint = laptop.tailscale ?: continue
+                if (!vpn(endpoint)) continue
+                val remote = EndpointAddr(laptop.address.id(), null, listOf(endpoint))
+                attempt(laptop, remote, RELAY_MS) {}?.let { return it }
+            }
+            throw silent?.let { NoConnectionException(it) } ?: NoAnswerException()
+        }
+
+        // This is the explicit connection check, never a background probe.
+        // The receiver reports where the first packet of each connection arrived.
+        internal suspend fun checkRoutes(context: Context, pairing: Pairing, chosen: PairedLaptop): Pair<Boolean, Boolean>? {
+            val key = pairing.phoneKey()
+            val laptop = connect(context, key, listOf(chosen))
+            val reply = try {
+                laptop.checkVersion(route = true)
+            } catch (error: LaptopException) {
+                // Only an explicit rejection from an older peer can use the legacy check.
+                if (error.code == "update" && chosen.tailscale == null) return null
+                throw error
+            } finally {
+                laptop.close()
+            }
+            val route = reply.optString("route")
+            val target = Tailscale.endpoint(reply.opt("tailscale"))
+            pairing.rememberRoute(chosen.id, target)
+            if (route == "tailscale") return false to true
+            if (route != "local") throw NoAnswerException()
+            if (target == null || !Tailscale.available(context, target)) return true to false
+            val address = EndpointAddr(chosen.address.id(), null, listOf(target))
+            val probe = open(key, chosen, address, RELAY_MS, DICTATION) ?: return true to false
+            return try {
+                true to (probe.checkVersion(route = true).optString("route") == "tailscale")
+            } catch (_: NoAnswerException) {
+                true to false
+            } finally {
+                probe.close()
+            }
+        }
+
+        /** Null when it does not work in time. [onSilence] runs only when nobody answers, not when the laptop refuses. */
+        private suspend fun open(
+            phoneKey: SecretKey,
+            laptop: PairedLaptop,
+            address: EndpointAddr,
+            timeMs: Long,
+            protocol: String,
+            onSilence: () -> Unit = {},
+        ): Laptop? {
+            val relays = RelayMap.empty()
+            address.relayUrl()?.let { relays.insert(RelayConfig(it)) }
+            // The minimal preset uses no servers of n0. The only relay is the one of the laptop, if it has one.
+            val endpoint = Endpoint.bind(
+                EndpointOptions(
+                    preset = presetMinimal(),
+                    secretKey = phoneKey.toBytes(),
+                    relayMode = if (relays.isEmpty()) RelayMode.disabled() else RelayMode.custom(relays),
+                ),
+            )
+            var connection: Connection? = null
+            try {
+                connection = withTimeout(timeMs) { endpoint.connect(address, protocol.toByteArray()) }
+                return Laptop(laptop, endpoint, connection)
+            } catch (_: TimeoutCancellationException) {
+                onSilence()
+                return null
+            } catch (_: IrohException) {
+                return null
+            } finally {
+                // This takes 3 seconds when nobody answers. Do not wait for it.
+                if (connection == null) CoroutineScope(Dispatchers.IO).launch { endpoint.use { it.shutdown() } }
+            }
+        }
+    }
+}

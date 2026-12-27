@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="transcript">Transcript</string>
+    <string name="open_transcript">Open transcript</string>
+    <string name="back_to_practice">Back to practice</string>
+    <string name="copy_text">Copy text</string>
+    <string name="copied">Copied</string>
+    <string name="copy_shorter">This transcript is too long to copy at once. Select a smaller part to copy.</string>
+    <string name="copy_failed">Couldn’t copy the text. Try again.</string>
+
+    <color name="ink">#2a1e16</color>
+    <color name="ornament">#bf9e6d</color>
+    <color name="tab_stone">#fbe5ca</color>
+    <color name="tab_ink">#934306</color>
+    <color name="problem">#912f28</color>
+    <color name="laurel">#5e7a36</color>
+    <color name="mark_mic">#7a4f27</color>
+    <color name="muted_ink">#76624f</color>
+    <color name="paper">#fcf8f1</color>
+    <color name="line">#d9cab0</color>
+
+    <style name="Reading">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:fontFamily">@font/ebgaramond</item>
+        <item name="android:textColor">@color/ink</item>
+        <item name="android:textSize">19sp</item>
+    </style>
+    <style name="SpellingExample" parent="Reading">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:background">@drawable/word_chip</item>
+        <item name="android:paddingHorizontal">14dp</item>
+        <item name="android:paddingVertical">7dp</item>
+        <item name="android:textColor">@color/tab_ink</item>
+        <item name="android:textSize">16sp</item>
+    </style>
+    <style name="Stone" parent="Reading">
+        <item name="android:fontFamily">@font/cinzel</item>
+        <item name="android:textFontWeight">600</item>
+        <item name="android:textSize">21sp</item>
+    </style>
+    <style name="StoneButton" parent="@android:style/Widget.DeviceDefault.Button.Borderless">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:fontFamily">@font/cinzel</item>
+        <item name="android:textFontWeight">600</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:textColor">@color/ink</item>
+        <item name="android:background">@drawable/stone_button</item>
+        <item name="android:paddingHorizontal">12dp</item>
+    </style>
+    <style name="StoneButton.Primary">
+        <item name="android:textColor">#fffaf3</item>
+        <item name="android:background">@drawable/primary_button</item>
+    </style>
+</resources>

@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- DictationKeyboard sets the height. The part in the middle gets the space that is left. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@color/ground"
+    android:fitsSystemWindows="true"
+    android:orientation="vertical">
+
+    <!-- The strip is 40dp high, but a finger needs 48dp. -->
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="48dp">
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="40dp"
+            android:background="@color/strip" />
+
+        <Button
+            android:id="@+id/cancel"
+            style="@style/Plain"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:drawablePadding="9dp"
+            android:paddingStart="5dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="8dp"
+            android:textColor="@color/text" />
+
+        <TextView
+            android:id="@+id/time"
+            style="@style/Text"
+            android:layout_height="40dp"
+            android:layout_gravity="end"
+            android:layout_marginEnd="16dp"
+            android:drawableStart="@drawable/recording"
+            android:drawablePadding="8dp"
+            android:fontFamily="sans-serif-medium"
+            android:fontFeatureSettings="tnum"
+            android:gravity="center_vertical"
+            android:textColor="@color/text" />
+    </FrameLayout>
+
+    <ImageView
+        android:id="@+id/sign"
+        android:layout_width="36dp"
+        android:layout_height="36dp"
+        android:layout_gravity="center_horizontal"
+        android:layout_marginTop="8dp"
+        android:importantForAccessibility="no" />
+
+    <TextView
+        android:id="@+id/status"
+        style="@style/Text.Big"
+        android:layout_width="match_parent"
+        android:layout_marginHorizontal="24dp"
+        android:layout_marginTop="4dp"
+        android:accessibilityLiveRegion="polite"
+        android:gravity="center" />
+
+    <TextView
+        android:id="@+id/more"
+        style="@style/Text"
+        android:layout_width="match_parent"
+        android:layout_marginHorizontal="24dp"
+        android:layout_marginTop="4dp"
+        android:accessibilityLiveRegion="polite"
+        android:breakStrategy="balanced"
+        android:gravity="center" />
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginHorizontal="20dp"
+        android:layout_marginVertical="6dp"
+        android:layout_weight="1">
+
+        <com.raythurnvoid.onlywhispers.Wave
+            android:id="@+id/wave"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:importantForAccessibility="no"
+            android:minHeight="48dp" />
+    </FrameLayout>
+
+    <com.raythurnvoid.onlywhispers.IconButton
+        android:id="@+id/stop"
+        style="@style/Main"
+        android:layout_marginHorizontal="16dp"
+        android:layout_marginBottom="16dp"
+        android:drawablePadding="12dp"
+        android:drawableTint="@color/on_button"
+        android:gravity="start|center_vertical"
+        android:minHeight="64dp"
+        android:textSize="19sp" />
+</LinearLayout>

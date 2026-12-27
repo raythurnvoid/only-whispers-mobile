@@ -1,0 +1,515 @@
+package com.raythurnvoid.onlywhispers
+
+import android.Manifest
+import android.app.Activity
+import android.app.AlertDialog
+import android.app.Dialog
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import android.os.SystemClock
+import android.provider.Settings
+import android.text.Editable
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.TextWatcher
+import android.text.style.ImageSpan
+import android.text.style.TextAppearanceSpan
+import android.view.View
+import android.view.WindowInsets
+import android.view.WindowManager
+import android.view.inputmethod.InputMethodManager
+import android.widget.Button
+import android.widget.EditText
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.PopupMenu
+import android.widget.RadioButton
+import android.widget.TextView
+import com.google.zxing.client.android.Intents
+import com.journeyapps.barcodescanner.ScanIntentResult
+import com.journeyapps.barcodescanner.ScanOptions
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
+
+/** Home, the computer picker and optional keyboard setup. */
+class MainActivity : Activity() {
+    private val scope = MainScope()
+    private lateinit var pairing: Pairing
+    private var scanning: Job? = null
+    private var testing: Job? = null
+    private var looking: Job? = null
+    private var detail: Dialog? = null
+    private lateinit var home: LibraryScreen
+    private var pickerBinding: String? = null
+    private var picked: PickedFile? = null
+    private var setup = false
+    private var keyboardSetup = false
+    /** What the last search said, by the ID of the laptop. */
+    private val isNear = mutableMapOf<String, Boolean>()
+
+    private class Step(val name: Int, val why: Int, val picture: Int, val button: Int, val isDone: Boolean, val start: () -> Unit)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        setContentView(R.layout.main)
+        // The try field can hold a text of the user. Keep it out of the list of recent apps.
+        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
+        pairing = Pairing(this)
+        home = LibraryScreen(this, pairing, ::chooseComputer, ::pickFile, pairAgain = ::findLaptop) {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), RECORD)
+        }
+        findViewById<View>(R.id.return_home).setOnClickListener { openHome() }
+        findViewById<View>(R.id.keyboard_setup).setOnClickListener {
+            keyboardSetup = true
+            showPage()
+        }
+        if (Build.VERSION.SDK_INT >= 33) {
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT) {
+                goBack()
+            }
+        }
+        val practice = findViewById<TextView>(R.id.try_field)
+        val open = findViewById<Button>(R.id.open_transcript)
+        open.setOnClickListener { openTranscript(practice.text.toString()) }
+        practice.addTextChangedListener(object : TextWatcher {
+            override fun afterTextChanged(text: Editable) {
+                open.visibility = if (text.isNotEmpty()) View.VISIBLE else View.GONE
+            }
+            override fun beforeTextChanged(text: CharSequence, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(text: CharSequence, start: Int, before: Int, count: Int) {}
+        })
+        findViewById<View>(R.id.add).setOnClickListener { findLaptop() }
+        findViewById<View>(R.id.page).setOnApplyWindowInsetsListener { page, insets ->
+            if (Build.VERSION.SDK_INT >= 30) measureKeyboard(insets.getInsets(WindowInsets.Type.ime()).bottom)
+            page.onApplyWindowInsets(insets)
+        }
+    }
+
+    /** The voice keyboard gets the height of the keyboard that the user opens in the try field. */
+    private fun measureKeyboard(height: Int) {
+        if (height <= 0 || isInMultiWindowMode || !findViewById<View>(R.id.try_field).hasFocus()) return
+        val chosen = Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
+        if (chosen?.startsWith("$packageName/") == false) saveKeyboardHeight(height)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (setup) chooseComputer() else openHome()
+    }
+
+    private fun chooseComputer() {
+        home.leave()
+        setup = true
+        findViewById<View>(R.id.library).show(false)
+        findViewById<View>(R.id.setup).show(true)
+        showPage()
+        look()
+    }
+
+    private fun openHome() {
+        val file = picked
+        picked = null
+        setup = false
+        showResult("")
+        val selected = pairing.laptops().find { it.selected }
+        if (selected == null || !localNetworkAllowed()) return chooseComputer()
+        looking?.cancel()
+        testing?.cancel()
+        keyboardSetup = false
+        findViewById<View>(R.id.setup).show(false)
+        findViewById<View>(R.id.library).show(true)
+        home.open(selected, file)
+    }
+
+    private fun pickFile(binding: String) {
+        pickerBinding = binding
+        home.leave()
+        try {
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "*/*"
+            }, IMPORT)
+        } catch (_: android.content.ActivityNotFoundException) {
+            pickerBinding = null
+            openHome()
+            android.widget.Toast.makeText(this, R.string.import_read, android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+
+    // Android 13 and later use the callback registered in onCreate.
+    @android.annotation.SuppressLint("GestureBackNavigation")
+    @Deprecated("Android 10 to 12")
+    override fun onBackPressed() = goBack()
+
+    private fun goBack() {
+        when {
+            setup && keyboardSetup -> {
+                keyboardSetup = false
+                showPage()
+            }
+            setup && localNetworkAllowed() && pairing.laptops().any { it.selected } -> openHome()
+            setup || !home.back() -> finish()
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == RECORD) {
+            home.recordPermission(allowed(Manifest.permission.RECORD_AUDIO))
+            return
+        }
+        // After two refusals Android does not ask any more.
+        showResult(if (PackageManager.PERMISSION_DENIED in grantResults) getString(R.string.refused) else "")
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus && ::home.isInitialized) home.stopPlaying()
+    }
+
+    /** The result is old when the user comes back. */
+    override fun onStop() {
+        home.leave()
+        scanning?.cancel()
+        testing?.cancel()
+        looking?.cancel()
+        detail?.dismiss()
+        showResult("")
+        super.onStop()
+    }
+
+    internal fun openTranscript(value: String): TranscriptView {
+        val dialog = Dialog(this, R.style.App)
+        dialog.window!!.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        dialog.setContentView(R.layout.transcript)
+        val view = dialog.findViewById<TranscriptView>(R.id.transcript)
+        view.fitsSystemWindows = true
+        view.showText(value)
+        view.findViewById<View>(R.id.back).setOnClickListener { dialog.dismiss() }
+        dialog.setOnDismissListener { detail = null }
+        detail = dialog
+        dialog.show()
+        return view
+    }
+
+    override fun onDestroy() {
+        home.leave()
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    private fun steps(): List<Step> {
+        val keyboards = if (keyboardSetup) getSystemService(InputMethodManager::class.java).enabledInputMethodList else emptyList()
+        return listOf(
+            Step(R.string.step_keyboard, R.string.why_keyboard, R.drawable.keyboard, R.string.turn_on, keyboards.any { it.packageName == packageName }) {
+                startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+            },
+            Step(R.string.step_microphone, R.string.why_microphone, R.drawable.speak, R.string.allow, Microphone.isAllowed(this)) {
+                requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 0)
+            },
+            Step(R.string.step_network, R.string.why_network, R.drawable.wifi, R.string.allow, localNetworkAllowed()) {
+                requestPermissions(arrayOf(Manifest.permission.ACCESS_LOCAL_NETWORK), 0)
+            },
+            Step(R.string.step_pair, R.string.why_pair, R.drawable.laptop, R.string.search, pairing.laptops().isNotEmpty()) { findLaptop() },
+        )
+    }
+
+    private fun showPage() {
+        if (!setup) return
+        val steps = steps()
+        val laptops = pairing.laptops()
+        val chosen = laptops.find { it.selected }
+        val next = steps.firstOrNull { !it.isDone && (keyboardSetup || it.name == R.string.step_network || it.name == R.string.step_pair) }
+        val title = if (keyboardSetup) R.string.keyboard_setup else if (laptops.isEmpty()) R.string.pair_computer else R.string.choose_computer
+        findViewById<TextView>(R.id.title).setText(title)
+        val list = findViewById<LinearLayout>(R.id.list)
+        list.removeAllViews()
+        val isList = next == null || keyboardSetup
+        findViewById<View>(R.id.one).visibility = if (isList) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.add).show(!keyboardSetup && laptops.isNotEmpty() && localNetworkAllowed())
+        findViewById<View>(R.id.keyboard_setup).show(!keyboardSetup)
+        findViewById<View>(R.id.return_home).show(chosen != null && localNetworkAllowed())
+        findViewById<View>(R.id.main).show(next != null || chosen != null)
+        when {
+            keyboardSetup -> steps.forEachIndexed { i, step -> list.addView(stepRow(list, i + 1, step, step == next)) }
+            next != null -> showOne(next)
+            else -> showLaptops(list, laptops)
+        }
+        if (next != null) return button(next.button, next.start)
+        if (chosen == null) return
+        val isTested = findViewById<View>(R.id.try_field).visibility == View.VISIBLE
+        button(if (isTested) R.string.test_again else R.string.test) {
+            if (testing?.isActive != true) testing = scope.launch { test() }
+        }
+    }
+
+    private fun button(text: Int, action: () -> Unit) = findViewById<Button>(R.id.main).run {
+        val isPlain = text == R.string.test || text == R.string.test_again
+        setBackgroundResource(if (isPlain) R.drawable.stone_button else R.drawable.primary_button)
+        if (isPlain) setTextColor(getColor(R.color.ink)) else setTextColor(0xfffffaf3.toInt())
+        setText(text)
+        setOnClickListener { action() }
+    }
+
+    private fun stepRow(list: LinearLayout, number: Int, step: Step, isNext: Boolean): View {
+        val row = layoutInflater.inflate(R.layout.step, list, false)
+        row.findViewById<TextView>(R.id.number).run {
+            val (color, disc) = when {
+                step.isDone -> R.color.laurel to R.color.paper
+                isNext -> R.color.tab_ink to R.color.tab_stone
+                else -> R.color.muted_ink to R.color.paper
+            }
+            text = if (step.isDone) "✓" else "$number"
+            setTextColor(getColor(color))
+            backgroundTintList = getColorStateList(disc)
+        }
+        row.findViewById<TextView>(R.id.name).run {
+            text = if (isNext) twoLines(getString(step.name), getString(step.why)) else getString(step.name)
+            if (step.isDone) contentDescription = getString(R.string.done, text)
+        }
+        return row
+    }
+
+    private fun showOne(step: Step) {
+        findViewById<ImageView>(R.id.picture).run {
+            setImageResource(step.picture)
+            backgroundTintList = getColorStateList(R.color.tab_stone)
+        }
+        findViewById<TextView>(R.id.name).run {
+            show(step.name != R.string.step_pair)
+            setText(step.name)
+        }
+        findViewById<TextView>(R.id.state).run {
+            val state = getString(step.why)
+            // TalkBack reads it at each change, also when it is the same.
+            if (text.toString() != state) text = state
+        }
+    }
+
+    private fun showLaptops(list: LinearLayout, laptops: List<PairedLaptop>) {
+        for (laptop in laptops.sortedBy { it.label }) {
+            val row = layoutInflater.inflate(R.layout.laptop, list, false)
+            row.findViewById<RadioButton>(R.id.name).run {
+                text = twoLines(laptop.label, state(laptop), sign(laptop))
+                isChecked = laptop.selected
+                setOnClickListener {
+                    if (pairing.select(laptop.id)) openHome() else showResult(getString(R.string.choice_failed))
+                }
+            }
+            menu(row.findViewById(R.id.menu), laptop)
+            list.addView(row)
+        }
+    }
+
+    private fun sign(laptop: PairedLaptop) = when (isNear[laptop.id]) {
+        true -> R.drawable.here
+        false -> R.drawable.away
+        null -> 0
+    }
+
+    private fun state(laptop: PairedLaptop) = getString(
+        when (isNear[laptop.id]) {
+            true -> R.string.is_near
+            false -> if (laptop.tailscale != null) R.string.not_near_vpn else R.string.not_near
+            null -> if (laptop.address.relayUrl() == null) R.string.looking else R.string.laptop_office
+        },
+    )
+
+    private fun menu(button: View, laptop: PairedLaptop) {
+        button.visibility = View.VISIBLE
+        button.contentDescription = getString(R.string.menu, laptop.label)
+        button.setOnClickListener {
+            PopupMenu(this, button).run {
+                menu.add(R.string.nickname).setOnMenuItemClickListener {
+                    val field = EditText(this@MainActivity, null, 0, R.style.PrivateField).apply {
+                        setText(laptop.nickname)
+                        hint = laptop.name
+                    }
+                    detail = AlertDialog.Builder(this@MainActivity).setTitle(R.string.nickname).setView(field)
+                        .setNegativeButton(R.string.cancel, null)
+                        .setPositiveButton(R.string.save) { _, _ ->
+                            if (pairing.rename(laptop.id, field.text.toString())) showPage()
+                            else showResult(getString(R.string.choice_failed))
+                        }.create().apply {
+                            setOnDismissListener { detail = null }
+                            window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                            show()
+                        }
+                    true
+                }
+                menu.add(R.string.remove).setOnMenuItemClickListener {
+                    askToRemove(laptop)
+                    true
+                }
+                show()
+            }
+        }
+    }
+
+    /** The first line is bigger. */
+    private fun twoLines(first: String, second: String, sign: Int = 0): CharSequence = SpannableStringBuilder().apply {
+        append(first, TextAppearanceSpan(this@MainActivity, R.style.Reading), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        append("\n")
+        if (sign != 0) append(" ", ImageSpan(this@MainActivity, sign, ImageSpan.ALIGN_BASELINE), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE).append("  ")
+        append(second)
+    }
+
+    /** Asks each laptop if it is near. With a relay it can work from everywhere, so there the answer says nothing. */
+    private fun look() {
+        looking?.cancel()
+        if (!localNetworkAllowed()) return
+        looking = scope.launch {
+            for (laptop in pairing.laptops().filter { it.address.relayUrl() == null }) launch {
+                isNear[laptop.id] = LaptopFinder.find(listOf(laptop.id)).isNotEmpty()
+                showPage()
+            }
+        }
+    }
+
+    private fun findLaptop() {
+        setup = true
+        startActivityForResult(Intent(this, NearActivity::class.java), NEAR)
+    }
+
+    private fun askToRemove(laptop: PairedLaptop) {
+        detail = AlertDialog.Builder(this)
+            .setMessage(getString(R.string.remove_laptop, laptop.label))
+            .setPositiveButton(R.string.remove) { _, _ ->
+                testing?.cancel()
+                showResult(if (pairing.remove(laptop.id)) "" else getString(R.string.choice_failed))
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .create().apply {
+                window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                setOnDismissListener { detail = null }
+                show()
+            }
+    }
+
+    private fun showResult(text: String, isGood: Boolean = false) {
+        findViewById<TextView>(R.id.result).run {
+            this.text = text
+            setTextColor(getColor(if (isGood) R.color.laurel else R.color.ink))
+            setCompoundDrawablesRelativeWithIntrinsicBounds(if (isGood) R.drawable.check else 0, 0, 0, 0)
+            visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
+        }
+        findViewById<View>(R.id.try_field).visibility = if (isGood) View.VISIBLE else View.GONE
+        if (!isGood) findViewById<TextView>(R.id.try_field).text = ""
+        showPage()
+    }
+
+    private fun allowed(permission: String) = checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+
+    private fun scan() {
+        val options = ScanOptions()
+            .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+            .setPrompt("")
+            .setBeepEnabled(false)
+            .setOrientationLocked(false)
+            // Its text says "restart the device".
+            .addExtra(Intents.Scan.SHOW_MISSING_CAMERA_PERMISSION_DIALOG, false)
+        startActivityForResult(options.createScanIntent(this), SCAN)
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == IMPORT) {
+            val binding = pickerBinding
+            pickerBinding = null
+            val uri = data?.data
+            if (binding != null && resultCode == RESULT_OK && uri != null && uri.scheme == "content") {
+                picked = PickedFile(binding, uri)
+            }
+            return
+        }
+        if (requestCode == NEAR) {
+            if (resultCode == RESULT_OK && !keyboardSetup && pairing.laptops().size == 1) {
+                setup = false // onResume opens the first computer.
+            } else data?.getStringExtra(NearActivity.TEXT)?.let { showResult(it) }
+            if (resultCode == NearActivity.SCAN) scan()
+        }
+        if (requestCode != SCAN) return
+        if (data?.getBooleanExtra(Intents.Scan.MISSING_CAMERA_PERMISSION, false) == true)
+            return showResult(getString(R.string.no_camera))
+        // Null when the user went back.
+        val qrCode = ScanIntentResult.parseActivityResult(resultCode, data).contents ?: return
+        scanning = scope.launch { pair(qrCode) }
+    }
+
+    private suspend fun pair(qrCode: String) {
+        val (scanned, code) = readQrCode(qrCode) ?: return showResult(getString(R.string.wrong_qr_code))
+        showResult(getString(R.string.pairing))
+        try {
+            val laptop = Laptop.pair(this, pairing.phoneKey(), scanned, code)
+            pairing.add(laptop)
+            if (!keyboardSetup && pairing.laptops().size == 1) {
+                openHome()
+            } else {
+                showResult(getString(R.string.paired, laptop.name))
+                look()
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            showResult(problemText(error))
+        }
+    }
+
+    /** New laptops can check both routes without sending sound. */
+    private suspend fun test() {
+        showResult(getString(R.string.testing))
+        try {
+            val started = SystemClock.elapsedRealtime()
+            val chosen = pairing.laptops().firstOrNull { it.selected } ?: return
+            val routes = Laptop.checkRoutes(this, pairing, chosen)
+            if (routes != null) {
+                val (local, vpn) = routes
+                isNear[chosen.id] = local
+                val message = when {
+                    local && vpn -> R.string.test_both
+                    vpn -> R.string.test_vpn
+                    else -> R.string.test_local
+                }
+                return showResult(getString(message), isGood = true)
+            }
+            val laptop = Laptop.connect(this, pairing.phoneKey(), listOf(chosen))
+            try {
+                val sound = Channel<ByteArray>(1).apply { trySend(ByteArray(Laptop.SAMPLE_RATE * 2)); close() }
+                try {
+                    laptop.dictate(sound, test = true)
+                } catch (error: LaptopException) {
+                    if (error.code != "no_speech") throw error
+                }
+                val seconds = (SystemClock.elapsedRealtime() - started) / 1000f
+                pairing.putFirst(laptop.paired.id)
+                isNear[laptop.paired.id] = true
+                showResult(getString(R.string.test_result, seconds), isGood = true)
+            } finally {
+                laptop.close()
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            if (error !is NoAnswerException) {
+                showResult(problemText(error))
+                return look()
+            }
+            pairing.laptops().find { it.selected }?.let { isNear[it.id] = false }
+            showResult(getString(R.string.offline))
+        }
+    }
+
+    private companion object {
+        const val SCAN = 1
+        const val NEAR = 2
+        const val RECORD = 3
+        const val IMPORT = 4
+    }
+}

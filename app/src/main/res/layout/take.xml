@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/marble"
+    android:fillViewport="true">
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:padding="18dp">
+        <TextView
+            android:id="@+id/take_status"
+            style="@style/Stone"
+            android:gravity="center"
+            android:accessibilityLiveRegion="polite"
+            android:text="@string/connecting" />
+        <TextView
+            android:id="@+id/elapsed"
+            style="@style/Stone"
+            android:gravity="center"
+            android:textSize="54sp" />
+        <TextView
+            style="@style/Reading"
+            android:gravity="center"
+            android:text="@string/time_limit" />
+        <com.raythurnvoid.onlywhispers.Wave
+            android:id="@+id/take_wave"
+            android:layout_width="match_parent"
+            android:layout_height="92dp"
+            android:layout_marginVertical="22dp" />
+        <Button
+            android:id="@+id/finish_take"
+            style="@style/StoneButton.Primary"
+            android:drawableStart="@drawable/stop"
+            android:drawableTint="#fffaf3"
+            android:enabled="false"
+            android:text="@string/stop" />
+        <Button
+            android:id="@+id/cancel_take"
+            style="@style/StoneButton"
+            android:layout_marginTop="10dp"
+            android:text="@string/discard" />
+    </LinearLayout>
+</ScrollView>

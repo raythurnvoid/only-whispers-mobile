@@ -1,0 +1,133 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The frame gets the space of the keyboard, so the page gets shorter and the field stays in view. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/page"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fitsSystemWindows="true">
+
+    <ScrollView
+        android:id="@+id/setup"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/marble"
+        android:importantForAutofill="noExcludeDescendants"
+        android:importantForContentCapture="noExcludeDescendants"
+        android:fillViewport="true">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <include layout="@layout/pair_header" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="18dp"
+                android:background="@drawable/stone_panel"
+                android:gravity="center_horizontal"
+                android:orientation="vertical"
+                android:padding="12dp">
+
+                <!-- One laptop, or the step that is missing. -->
+                <LinearLayout
+                    android:id="@+id/one"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_horizontal"
+                    android:orientation="vertical"
+                    android:paddingVertical="12dp">
+
+                    <ImageView
+                        android:id="@+id/picture"
+                        android:layout_width="80dp"
+                        android:layout_height="80dp"
+                        android:background="@drawable/disc"
+                        android:importantForAccessibility="no"
+                        android:padding="17dp"
+                        android:tint="@color/tab_ink" />
+
+                    <TextView
+                        android:id="@+id/name"
+                        style="@style/Reading"
+                        android:layout_marginTop="12dp"
+                        android:gravity="center"
+                        android:textSize="24sp" />
+
+                    <TextView
+                        android:id="@+id/state"
+                        style="@style/Reading"
+                        android:layout_marginTop="4dp"
+                        android:accessibilityLiveRegion="polite"
+                        android:breakStrategy="balanced"
+                        android:drawablePadding="8dp"
+                        android:gravity="center"
+                        android:textColor="@color/muted_ink" />
+                </LinearLayout>
+
+                <!-- More laptops, or all the steps. -->
+                <LinearLayout
+                    android:id="@+id/list"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+
+                <TextView
+                    android:id="@+id/result"
+                    style="@style/Reading"
+                    android:accessibilityLiveRegion="polite"
+                    android:drawablePadding="8dp"
+                    android:gravity="center"
+                    android:paddingVertical="8dp"
+                    android:visibility="gone" />
+
+                <com.raythurnvoid.onlywhispers.PrivateInput
+                    android:id="@+id/try_field"
+                    style="@style/PrivateField"
+                    android:layout_marginTop="8dp"
+                    android:hint="@string/try_hint"
+                    android:importantForAutofill="no"
+                    android:importantForContentCapture="no"
+                    android:inputType="textMultiLine|textCapSentences"
+                    android:visibility="gone" />
+
+                <Button
+                    android:id="@+id/open_transcript"
+                    style="@style/Tool"
+                    android:text="@string/open_transcript"
+                    android:visibility="gone" />
+            </LinearLayout>
+
+            <Button
+                android:id="@+id/main"
+                style="@style/StoneButton.Primary"
+                android:layout_marginTop="12dp"
+                android:layout_marginHorizontal="18dp" />
+
+            <Button
+                android:id="@+id/add"
+                style="@style/Tool"
+                android:layout_width="wrap_content"
+                android:layout_gravity="center_horizontal"
+                android:layout_marginTop="4dp"
+                android:drawableStart="@drawable/plus"
+                android:drawableTint="@color/muted_ink"
+                android:drawablePadding="10dp"
+                android:paddingHorizontal="20dp"
+                android:text="@string/add" />
+
+            <Button
+                android:id="@+id/keyboard_setup"
+                style="@style/Tool"
+                android:layout_gravity="center_horizontal"
+                android:text="@string/keyboard_setup" />
+
+            <Space
+                android:layout_width="match_parent"
+                android:layout_height="8dp" />
+        </LinearLayout>
+    </ScrollView>
+    <include layout="@layout/library" />
+</FrameLayout>

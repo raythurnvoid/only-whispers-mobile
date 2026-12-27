@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:width="184dp" android:height="184dp" android:gravity="center">
+        <shape android:shape="oval">
+            <stroke android:width="1dp" android:color="@color/line"
+                android:dashWidth="8dp" android:dashGap="9dp" />
+        </shape>
+    </item>
+    <item android:width="112dp" android:height="112dp" android:gravity="center">
+        <shape android:shape="oval">
+            <stroke android:width="1dp" android:color="@color/line"
+                android:dashWidth="8dp" android:dashGap="9dp" />
+        </shape>
+    </item>
+    <item android:width="58dp" android:height="58dp" android:gravity="center">
+        <shape android:shape="oval">
+            <solid android:color="@color/tab_stone" />
+        </shape>
+    </item>
+    <item android:width="28dp" android:height="28dp" android:gravity="center">
+        <!-- NotebookOutline24.tsx from the desktop icon set. -->
+        <vector android:width="28dp" android:height="28dp"
+            android:viewportWidth="24" android:viewportHeight="24">
+            <path android:strokeColor="@color/tab_ink" android:strokeWidth="1.65"
+                android:strokeLineCap="round" android:strokeLineJoin="round"
+                android:pathData="M20 9H17C15.3431 9 14 10.3431 14 12C14 13.6569 15.3431 15 17 15H20M2 7H4M2 17H4M2 12H4M18 2H6C4.89543 2 4 2.89543 4 4V20C4 21.1046 4.89543 22 6 22H18C19.1046 22 20 21.1046 20 20V4C20 2.89543 19.1046 2 18 2Z" />
+        </vector>
+    </item>
+</layer-list>
