@@ -411,6 +411,7 @@ class MainActivity : Activity() {
         val options = ScanOptions()
             .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
             .setPrompt("")
+            .setTimeout(120_000L)
             .setBeepEnabled(false)
             .setOrientationLocked(false)
             // Its text says "restart the device".
