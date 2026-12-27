@@ -73,7 +73,7 @@ if ((Get-FileHash -LiteralPath "$check/$name").Hash -ne $hash -or
     (Get-FileHash -LiteralPath "$check/$name.sha256").Hash -ne (Get-FileHash -LiteralPath "$apk.sha256").Hash) {
   throw 'Downloaded files differ. Leave the draft unpublished.'
 }
-$target = Invoke-ReleaseGh release view $tag --repo $repo --json targetCommitish,isDraft --jq 'select(.isDraft) | .targetCommitish'
+$target = Invoke-ReleaseGh release view $tag --repo $repo --json 'targetCommitish,isDraft' --jq 'select(.isDraft) | .targetCommitish'
 if ($target -ne $head) { throw 'Unexpected draft target.' }
 Write-Output "Verified $tag at $head, SHA-256 $hash"
 if (!$DraftOnly) { Invoke-ReleaseGh release edit $tag --repo $repo --draft=false --latest }

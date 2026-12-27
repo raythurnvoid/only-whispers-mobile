@@ -23,7 +23,8 @@ For Tailscale, enable it on both devices and connect nearby first.
 
 1. On your phone, download the APK from [Android releases](https://github.com/raythurnvoid/only-whispers-mobile/releases/latest).
    Open it. If Android asks, allow installs from that source. You can turn that permission off afterwards.
-2. On the computer, open **Settings → Phone**, turn on **Connect phones** and choose **Pair a phone**.
+2. On the computer, open **Settings → Phone**. Turn on **Dictate on your phone** (0.1.80)
+   or **Connect phones** (0.1.83), then choose **Pair a phone**.
 3. Open Only Whispers on the phone. Allow local network access if asked.
    If you already have a computer, tap its name and choose **Pair another computer**.
 4. Choose the computer nearby. Check that the six digits match on both screens before confirming.
