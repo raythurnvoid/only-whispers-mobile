@@ -42,6 +42,14 @@ $name = "Only-Whispers-$version.apk"
 $build = Get-Content -LiteralPath "$root/app/build.gradle.kts" -Raw
 if ((Split-Path -Leaf $apk) -cne $name -or $build -notmatch "(?m)^\s*versionCode = $($app.Code)\s*$" -or
     !$build.Contains('versionName = "' + $version + '"')) { throw 'APK and source versions must match.' }
+$zip = [IO.Compression.ZipFile]::OpenRead($apk)
+try {
+  $entry = $zip.GetEntry('META-INF/version-control-info.textproto')
+  if (!$entry) { throw 'Missing Git revision in APK.' }
+  $reader = [IO.StreamReader]::new($entry.Open())
+  try { $source = $reader.ReadToEnd() } finally { $reader.Dispose() }
+} finally { $zip.Dispose() }
+if ($source -notmatch "(?m)^\s*revision: `"$head`"\s*$") { throw 'The APK was not built from this commit.' }
 $local = git -C $root tag --list $tag
 if ($LASTEXITCODE -or $local) { throw 'Tag already exists locally.' }
 if ((Invoke-ReleaseGh api "repos/$repo" --jq .visibility) -ne 'public' -or

@@ -7,7 +7,7 @@ and manage Dictionary words from your phone.
 ## What you need
 
 - An ARM64 Android phone running Android 10 or later.
-- A computer running [Only Whispers](https://github.com/raythurnvoid/only-whispers).
+- A computer running [Only Whispers](https://github.com/raythurnvoid/only-whispers/releases/latest).
   Keep it awake with the app open and speech recognition ready.
 - Both devices on the same local network for pairing.
 
@@ -16,21 +16,33 @@ and manage Dictionary words from your phone.
 | 0.1.80 | Nearby pairing and keyboard dictation. Home can ask you to update the computer. |
 | 0.1.83 or later | Also use Home, recording in the app, Dictionary and, on Windows, a saved Tailscale connection. |
 
-These are the public desktop versions to use. Check the desktop releases for availability.
+For a new setup, use desktop 0.1.83 or later.
 For Tailscale, enable it on both devices and connect nearby first.
 
 ## Install and pair
 
-1. On your phone, download the APK from [Android releases](https://github.com/raythurnvoid/only-whispers-mobile/releases/latest).
-   Open it. If Android asks, allow installs from that source. You can turn that permission off afterwards.
+1. On your phone, open [Android releases](https://github.com/raythurnvoid/only-whispers-mobile/releases/latest).
+   Under **Assets**, download the file that ends in `.apk`. The `.sha256` file is a checksum.
+   Open the APK. If Android asks, allow installs from that source. You can turn that permission off afterwards.
 2. On the computer, open **Settings → Phone**. Turn on **Dictate on your phone** (0.1.80)
-   or **Connect phones** (0.1.83), then choose **Pair a phone**.
+   or **Connect phones** (0.1.83). If you see a Windows Firewall prompt here, choose **Allow**.
+   Choose **Pair a phone** and leave that page open.
+   On 0.1.80, ignore the old message that the phone app is not public yet.
 3. Open Only Whispers on the phone. Allow local network access if asked.
-   If you already have a computer, tap its name and choose **Pair another computer**.
-4. Choose the computer nearby. Check that the six digits match on both screens before confirming.
-   You can also tap **Scan QR code** and scan the code on the computer.
-5. To dictate in other apps, open the computer picker and tap **Keyboard setup**.
-   Enable Only Whispers, allow microphone access and switch to its keyboard in a text field.
+   For your first computer, tap **Search or scan a QR code**.
+   To add another, tap the current computer name in Home and choose **Pair another computer**.
+4. Choose your computer. Tap **Codes match** on both devices only if all six digits match.
+   Or tap **Scan QR code**, allow camera access and scan the code on the computer.
+
+## Dictate your first message
+
+1. In Home, tap the computer name at the top, then **Keyboard setup**.
+   On desktop 0.1.80, an update message in Home does not block the keyboard.
+2. Tap **Turn on** to enable Only Whispers in Android's keyboard settings.
+   Return to the app and allow microphone access. Skip steps already marked done.
+3. In a notes app, tap a text field. Use Android's keyboard switcher to choose **Only Whispers**.
+   Recording starts when you switch. Wait for **Listening**, speak, then tap **Stop**.
+   The text goes into the field. If prompted, tap the field again.
 
 ## Where your data goes
 
@@ -38,9 +50,10 @@ Pair only a phone you trust. Desktop 0.1.83 also gives previously paired phones 
 to transcripts, saved audio and Dictionary words. This includes editing and deleting.
 Remove phones you no longer trust on the computer before upgrading.
 
-Home uses the selected computer. The keyboard can try another saved computer
-if the first one cannot be reached. Audio goes to the computer while you speak.
-The computer sends the text back and uses its own settings for processing and storage.
+Home uses the selected computer. The keyboard can use a different paired computer.
+It tries nearby computers before saved routes. Audio goes to the computer while you speak.
+The computer sends the text back. Its settings control what it saves and whether it
+sends audio or text to online services.
 Edits, word changes and files you import go to the computer too.
 Pairing details are encrypted on the phone. Text you copy goes to Android's clipboard.
 
