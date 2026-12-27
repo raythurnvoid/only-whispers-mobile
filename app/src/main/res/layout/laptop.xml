@@ -5,18 +5,22 @@
     android:layout_height="wrap_content"
     android:gravity="center_vertical">
 
-    <RadioButton
-        android:id="@+id/name"
-        style="@style/Reading"
-        android:buttonTint="@color/tab_ink"
-        android:textSize="16sp"
-        android:textColor="@color/muted_ink"
+    <FrameLayout
         android:layout_width="0dp"
-        android:layout_weight="1"
-        android:lineSpacingExtra="3dp"
-        android:minHeight="68dp"
-        android:paddingStart="12dp"
-        android:paddingEnd="4dp" />
+        android:layout_height="wrap_content"
+        android:layout_weight="1">
+
+        <!-- Reserve room for the longest status, even when it wraps. -->
+        <RadioButton
+            android:id="@+id/status_space"
+            style="@style/LaptopChoice"
+            android:visibility="invisible" />
+
+        <RadioButton
+            android:id="@+id/name"
+            style="@style/LaptopChoice"
+            android:layout_gravity="center_vertical" />
+    </FrameLayout>
 
     <ImageButton
         android:id="@+id/menu"

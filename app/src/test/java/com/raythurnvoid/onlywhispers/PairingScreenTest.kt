@@ -5,9 +5,13 @@ import android.graphics.Rect
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
+import android.widget.LinearLayout
 import android.widget.TextView
 import com.google.zxing.client.android.Intents
 import com.journeyapps.barcodescanner.CaptureActivity
+import computer.iroh.EndpointAddr
+import computer.iroh.EndpointTicket
+import computer.iroh.SecretKey
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -77,13 +81,33 @@ class PairingScreenTest {
         page.findViewById<View>(R.id.one).visibility = View.GONE
         page.findViewById<TextView>(R.id.main).setText(R.string.test)
         page.findViewById<View>(R.id.add).visibility = View.VISIBLE
+        val list = page.findViewById<LinearLayout>(R.id.list)
+        val address = EndpointAddr(SecretKey.generate().public(), null, listOf("192.0.2.5:42158"))
+        val laptop = PairedLaptop("Test Desk", EndpointTicket.fromAddr(address).toString(), true, tailscale = "100.72.1.1:42160")
+        val show = MainActivity::class.java.getDeclaredMethod("showLaptops", LinearLayout::class.java, List::class.java)
+        show.isAccessible = true
+        fun refresh() {
+            list.removeAllViews()
+            show.invoke(activity, list, listOf(laptop))
+        }
+        refresh()
         val test = bounds(page, R.id.main)
         val add = bounds(page, R.id.add)
+        // The Tailscale hint wraps on a narrow phone.
+        @Suppress("UNCHECKED_CAST")
+        val nearby = MainActivity::class.java.getDeclaredField("isNear").apply { isAccessible = true }
+            .get(activity) as MutableMap<String, Boolean>
+        nearby[laptop.id] = false
+        refresh()
+        assertEquals(test, bounds(page, R.id.main))
+        assertEquals(add, bounds(page, R.id.add))
         val result = page.findViewById<TextView>(R.id.result)
         result.setText(R.string.offline)
         result.visibility = View.VISIBLE
         assertEquals(test, bounds(page, R.id.main))
         assertEquals(add, bounds(page, R.id.add))
+        nearby[laptop.id] = true
+        refresh()
         result.setText(R.string.test_both)
         page.findViewById<TextView>(R.id.main).setText(R.string.test_again)
         page.findViewById<View>(R.id.try_field).visibility = View.VISIBLE

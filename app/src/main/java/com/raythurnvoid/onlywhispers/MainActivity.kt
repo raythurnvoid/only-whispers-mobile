@@ -296,6 +296,8 @@ class MainActivity : Activity() {
     private fun showLaptops(list: LinearLayout, laptops: List<PairedLaptop>) {
         for (laptop in laptops.sortedBy { it.label }) {
             val row = layoutInflater.inflate(R.layout.laptop, list, false)
+            row.findViewById<RadioButton>(R.id.status_space).text =
+                twoLines(laptop.label, state(laptop, nearby = false), R.drawable.away)
             row.findViewById<RadioButton>(R.id.name).run {
                 text = twoLines(laptop.label, state(laptop), sign(laptop))
                 isChecked = laptop.selected
@@ -314,8 +316,8 @@ class MainActivity : Activity() {
         null -> 0
     }
 
-    private fun state(laptop: PairedLaptop) = getString(
-        when (isNear[laptop.id]) {
+    private fun state(laptop: PairedLaptop, nearby: Boolean? = isNear[laptop.id]) = getString(
+        when (nearby) {
             true -> R.string.is_near
             false -> if (laptop.tailscale != null) R.string.not_near_vpn else R.string.not_near
             null -> if (laptop.address.relayUrl() == null) R.string.looking else R.string.laptop_office
