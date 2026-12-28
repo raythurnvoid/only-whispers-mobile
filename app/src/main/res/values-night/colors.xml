@@ -1,14 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <bool name="light">false</bool>
-    <color name="ground">#263238</color>
-    <color name="strip">#32424A</color>
-    <color name="text">#FFFFFF</color>
     <color name="soft">#C0CACE</color>
-    <color name="accent">#5E97F6</color>
-    <color name="on_accent">#0D1A26</color>
-    <color name="rest">#55656E</color>
-    <color name="circle">#21FFFFFF</color>
     <color name="red">#FF8A80</color>
     <color name="green">#7BD88F</color>
     <color name="page">#1B2429</color>

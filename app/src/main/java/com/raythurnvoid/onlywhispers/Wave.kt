@@ -15,8 +15,8 @@ import kotlin.math.max
 class Wave(context: Context, attributes: AttributeSet) : View(context, attributes) {
     private val dp = resources.displayMetrics.density
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val accent = context.getColor(R.color.accent)
-    private val rest = context.getColor(R.color.rest)
+    private val accent = context.getColor(R.color.tab_ink)
+    private val rest = context.getColor(R.color.ornament)
     private val mix = ArgbEvaluator()
     /** The newest one is first. Enough for a turned phone. */
     private val levels = FloatArray(300)

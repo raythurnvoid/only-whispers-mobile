@@ -1,17 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- As the round key of HeliBoard at the same place. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="30dp"
     android:height="30dp"
     android:viewportWidth="30"
     android:viewportHeight="30">
     <path
-        android:fillColor="@color/circle"
+        android:fillColor="@color/tab_stone"
         android:pathData="M15,0a15,15 0 1 0 0,30a15,15 0 1 0 0,-30z" />
     <path
         android:pathData="M20.2,15H10.1M14.2,10.5L9.7,15l4.5,4.5"
         android:strokeWidth="1.5"
-        android:strokeColor="@color/text"
+        android:strokeColor="@color/tab_ink"
         android:strokeLineCap="round"
         android:strokeLineJoin="round" />
 </vector>

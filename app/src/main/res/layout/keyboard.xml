@@ -3,7 +3,7 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="@color/ground"
+    android:background="@drawable/keyboard_background"
     android:fitsSystemWindows="true"
     android:orientation="vertical">
 
@@ -14,32 +14,33 @@
 
         <View
             android:layout_width="match_parent"
-            android:layout_height="40dp"
-            android:background="@color/strip" />
+            android:layout_height="8dp"
+            android:layout_gravity="bottom"
+            android:background="@drawable/cornice" />
 
         <Button
             android:id="@+id/cancel"
-            style="@style/Plain"
-            android:layout_width="wrap_content"
+            style="@style/Tool"
             android:layout_height="match_parent"
             android:drawablePadding="9dp"
             android:paddingStart="5dp"
             android:paddingEnd="16dp"
             android:paddingBottom="8dp"
-            android:textColor="@color/text" />
+            android:textColor="@color/ink" />
 
         <TextView
             android:id="@+id/time"
-            style="@style/Text"
+            style="@style/Reading"
+            android:layout_width="wrap_content"
             android:layout_height="40dp"
             android:layout_gravity="end"
             android:layout_marginEnd="16dp"
             android:drawableStart="@drawable/recording"
             android:drawablePadding="8dp"
-            android:fontFamily="sans-serif-medium"
             android:fontFeatureSettings="tnum"
             android:gravity="center_vertical"
-            android:textColor="@color/text" />
+            android:includeFontPadding="false"
+            android:textSize="16sp" />
     </FrameLayout>
 
     <ImageView
@@ -52,22 +53,24 @@
 
     <TextView
         android:id="@+id/status"
-        style="@style/Text.Big"
-        android:layout_width="match_parent"
-        android:layout_marginHorizontal="24dp"
+        style="@style/Stone"
+        android:layout_marginHorizontal="12dp"
         android:layout_marginTop="4dp"
         android:accessibilityLiveRegion="polite"
-        android:gravity="center" />
+        android:gravity="center"
+        android:includeFontPadding="false"
+        android:textSize="17sp" />
 
     <TextView
         android:id="@+id/more"
-        style="@style/Text"
-        android:layout_width="match_parent"
+        style="@style/Reading"
         android:layout_marginHorizontal="24dp"
         android:layout_marginTop="4dp"
         android:accessibilityLiveRegion="polite"
         android:breakStrategy="balanced"
-        android:gravity="center" />
+        android:gravity="center"
+        android:includeFontPadding="false"
+        android:textSize="16sp" />
 
     <FrameLayout
         android:layout_width="match_parent"
@@ -86,12 +89,13 @@
 
     <com.raythurnvoid.onlywhispers.IconButton
         android:id="@+id/stop"
-        style="@style/Main"
+        style="@style/StoneButton.Primary"
         android:layout_marginHorizontal="16dp"
         android:layout_marginBottom="16dp"
+        android:background="@drawable/button"
         android:drawablePadding="12dp"
         android:drawableTint="@color/on_button"
         android:gravity="start|center_vertical"
         android:minHeight="64dp"
-        android:textSize="19sp" />
+        android:textColor="@color/on_button" />
 </LinearLayout>
