@@ -353,7 +353,7 @@ class DictationKeyboard : InputMethodService() {
             show(Step.CHECKING)
             val text = coroutineScope {
                 connect(this@DictationKeyboard, pairing, laptops, { cancelled }) { laptop ->
-                    currentCoroutineContext().ensureActive()
+                    waitForKeyboard()
                     target = laptop
                     record(this)
                 } ?: googleSpeech()
@@ -375,6 +375,15 @@ class DictationKeyboard : InputMethodService() {
         }
     }
 
+    /** A quick focus change can hide the keyboard until Android shows it again. */
+    private suspend fun waitForKeyboard() {
+        if (!isInputViewShown) {
+            asking?.join()
+            if (!isInputViewShown) goBack()
+        }
+        currentCoroutineContext().ensureActive()
+    }
+
     private suspend fun googleSpeech(): String = coroutineScope {
         ensureActive()
         if (!Microphone.real) throw NoAnswerException()
@@ -393,6 +402,7 @@ class DictationKeyboard : InputMethodService() {
                     }
                 },
                 starting = { local ->
+                    waitForKeyboard()
                     localGoogle = local
                     wave.clear()
                     show(Step.STARTING)
@@ -451,7 +461,7 @@ class DictationKeyboard : InputMethodService() {
 
     private fun tapButton() {
         // This tap was meant for the last button in this place.
-        if (leaving || SystemClock.elapsedRealtime() - buttonSince < NEW_BUTTON_MS) return
+        if (leaving || step != Step.LISTENING && SystemClock.elapsedRealtime() - buttonSince < NEW_BUTTON_MS) return
         stop.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
         when (step) {
             Step.PROBLEM -> startWork(currentInputEditorInfo)

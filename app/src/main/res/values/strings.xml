@@ -48,7 +48,7 @@
     <string name="step_keyboard">Enable the keyboard</string>
     <string name="step_microphone">Allow microphone access</string>
     <string name="step_network">Allow local network access</string>
-    <string name="step_pair">Find your computer</string>
+    <string name="step_pair">Find a computer (optional)</string>
     <string name="why_keyboard">Turn on Only Whispers in Android settings.</string>
     <string name="why_microphone">Use your voice to type.</string>
     <string name="why_network">Find computers nearby.</string>

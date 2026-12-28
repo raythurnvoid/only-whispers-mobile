@@ -14,8 +14,13 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import androidx.annotation.RequiresApi
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
 
@@ -23,17 +28,18 @@ internal class SpeechProblem(val messageId: Int) : Exception()
 
 /** One keyboard take. The Google service owns the microphone from start to finish. */
 internal class GoogleSpeech(private val context: Context) {
-    private var active: SpeechRecognizer? = null
+    private var finish: (() -> Unit)? = null
 
-    fun stop() = active?.stopListening()
+    fun stop() = finish?.invoke()
 
     suspend fun recognize(
         allowOnline: suspend () -> Unit,
-        starting: (local: Boolean) -> Unit,
+        starting: suspend (local: Boolean) -> Unit,
         ready: () -> Unit,
         level: (Float) -> Unit,
         ended: () -> Unit,
     ): String {
+        val scope = CoroutineScope(currentCoroutineContext())
         val language = Locale.getDefault().stripExtensions().toLanguageTag()
         val services = context.packageManager.queryIntentServices(Intent(RecognitionService.SERVICE_INTERFACE), 0)
         var problem = R.string.google_missing
@@ -56,24 +62,43 @@ internal class GoogleSpeech(private val context: Context) {
             }
             val result = CompletableDeferred<String>()
             var listening = false
+            var readyOrEnded = false
+            var receivedAudio = false
+            var timeout: Job? = null
+            fun current() = listening && scope.isActive && !result.isCompleted
+            fun deadline(ms: Long) {
+                timeout?.cancel()
+                timeout = scope.launch {
+                    delay(ms)
+                    result.completeExceptionally(SpeechProblem(R.string.google_failed))
+                }
+            }
             try {
                 recognizer.setRecognitionListener(object : RecognitionListener {
                     override fun onReadyForSpeech(params: Bundle?) {
-                        if (listening && !result.isCompleted) ready()
+                        if (!current() || readyOrEnded) return
+                        readyOrEnded = true
+                        timeout?.cancel()
+                        ready()
                     }
 
                     override fun onRmsChanged(rmsdB: Float) {
-                        if (listening && !result.isCompleted) level((rmsdB / 10f).coerceIn(0f, 1f))
+                        receivedAudio = true
+                        if (current()) level((rmsdB / 10f).coerceIn(0f, 1f))
                     }
 
                     override fun onEndOfSpeech() {
-                        if (listening && !result.isCompleted) ended()
+                        if (!current() || finish == null) return
+                        readyOrEnded = true
+                        finish = null
+                        deadline(30_000)
+                        ended()
                     }
 
                     override fun onEndOfSegmentedSession() = onError(SpeechRecognizer.ERROR_NO_MATCH)
 
                     override fun onResults(results: Bundle?) {
-                        if (!listening) return
+                        if (!current()) return
                         val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
                         if (text.isNullOrBlank()) onError(SpeechRecognizer.ERROR_NO_MATCH) else result.complete(text)
                     }
@@ -88,9 +113,9 @@ internal class GoogleSpeech(private val context: Context) {
                         result.completeExceptionally(SpeechProblem(message))
                     }
 
-                    override fun onBeginningOfSpeech() {}
-                    override fun onBufferReceived(buffer: ByteArray?) {}
-                    override fun onPartialResults(partialResults: Bundle?) {}
+                    override fun onBeginningOfSpeech() { receivedAudio = true }
+                    override fun onBufferReceived(buffer: ByteArray?) { receivedAudio = true }
+                    override fun onPartialResults(partialResults: Bundle?) { receivedAudio = true }
                     override fun onEvent(eventType: Int, params: Bundle?) {}
                 })
                 if (Build.VERSION.SDK_INT >= 33 && !supports(recognizer, request, language, local)) {
@@ -101,13 +126,24 @@ internal class GoogleSpeech(private val context: Context) {
                 if (!local) allowOnline()
                 currentCoroutineContext().ensureActive()
                 starting(local)
-                active = recognizer
+                if (result.isCompleted) return result.await()
+                finish = {
+                    finish = null
+                    deadline(30_000)
+                    recognizer.stopListening()
+                }
                 listening = true
+                deadline(10_000)
                 recognizer.startListening(request)
                 return result.await()
+            } catch (error: SpeechProblem) {
+                // Android 12 can report a missing model only when we try to start.
+                if (!local || readyOrEnded || receivedAudio || error.messageId != R.string.google_language) throw error
+                problem = error.messageId
             } finally {
+                timeout?.cancel()
                 result.cancel()
-                active = null
+                finish = null
                 try {
                     if (listening) recognizer.cancel()
                 } finally {

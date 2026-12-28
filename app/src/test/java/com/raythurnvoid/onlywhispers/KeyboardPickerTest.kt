@@ -103,6 +103,7 @@ class KeyboardPickerTest {
             override fun commitText(text: CharSequence, newCursorPosition: Int): Boolean = inserts.add(text.toString())
         }
         ReflectionHelpers.setField(keyboard, "mInputEditorInfo", field)
+        ReflectionHelpers.setField(keyboard, "mDecorViewVisible", true)
         ReflectionHelpers.setField(keyboard, "mStartedInputConnection", connection)
         val connect: suspend (Context, Pairing, List<PairedLaptop>, () -> Boolean,
             suspend (PairedLaptop) -> ReceiveChannel<ByteArray>) -> String? = { _, _, laptops, cancelled, start ->
@@ -161,10 +162,9 @@ class KeyboardPickerTest {
         assertEquals("Using Office", computer)
         assertEquals("Listening", status)
         assertEquals(1, starts)
-        waitForButton()
         tap(R.id.stop)
         clock.idleFor(Duration.ofMillis(120))
-        assertEquals(listOf("Finished"), inserts)
+        assertEquals("Stop works immediately", listOf("Finished"), inserts)
     }
 
     @Test fun fallbackSameChoiceKeepAndDiscard() {
@@ -253,9 +253,8 @@ class KeyboardPickerTest {
         assertEquals("Starting…", status)
         speech.triggerOnReadyForSpeech(Bundle())
         assertEquals("Listening", status)
-        waitForButton()
         tap(R.id.stop)
-        assertEquals("Writing…", status)
+        assertEquals("Stop works immediately", "Writing…", status)
         result(speech)
         result(speech)
         clock.idle()
@@ -350,6 +349,91 @@ class KeyboardPickerTest {
         assertNull(speech.lastRecognizerIntent)
         assertTrue(speech.isDestroyed)
         assertFalse(state.getBoolean(GoogleSpeech.ONLINE, false))
+    }
+
+    @Test fun hiddenDuringCheckWaitsForVisibleKeyboard() {
+        open()
+        ReflectionHelpers.setField(keyboard, "mDecorViewVisible", false)
+        keyboard.onWindowHidden()
+        finish(0, studio)
+        assertEquals("no computer mic while hidden", 0, starts)
+        ReflectionHelpers.setField(keyboard, "mDecorViewVisible", true)
+        clock.idleFor(Duration.ofMillis(310))
+        assertEquals(1, starts)
+    }
+
+    @Test fun hiddenDuringGoogleCheckNeverStartsAfterLeaving() {
+        service(true)
+        open(false)
+        ReflectionHelpers.setField(keyboard, "mDecorViewVisible", false)
+        keyboard.onWindowHidden()
+        supported(true)
+        assertNull("no Google mic while hidden", speech.lastRecognizerIntent)
+        clock.idleFor(Duration.ofMillis(310))
+        assertNull(speech.lastRecognizerIntent)
+        assertTrue(speech.isDestroyed)
+    }
+
+    @Test fun missingGoogleCallbacksReleaseTheService() {
+        service(true)
+        open(false)
+        for (stage in listOf("start", "end", "stop")) {
+            supported(true)
+            if (stage != "start") {
+                speech.triggerOnReadyForSpeech(Bundle())
+                waitForButton()
+                if (stage == "end") speech.triggerOnEndOfSpeech() else tap(R.id.stop)
+            }
+            clock.idleFor(Duration.ofSeconds(if (stage == "start") 11 else 31))
+            assertEquals("timeout after $stage", "Google speech failed", status)
+            assertTrue(speech.isDestroyed)
+            if (stage != "stop") {
+                waitForButton()
+                tap(R.id.stop)
+            }
+        }
+    }
+
+    @Test fun localLanguageRejectedBeforeReadyOffersRegularGoogle() {
+        service(true)
+        service(false)
+        open(false)
+        supported(true)
+        val device = speech
+        device.triggerOnError(SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE)
+        clock.idle()
+        assertTrue(device.isDestroyed)
+        assertNotSame("try regular Google after language rejection", device, speech)
+        speech.triggerSupportError(SpeechRecognizer.ERROR_CANNOT_CHECK_SUPPORT)
+        clock.idle()
+        assertEquals("Use Google automatically?", status)
+        assertNull(speech.lastRecognizerIntent)
+    }
+
+    @Test fun localLanguageRejectedAfterReadyNeverSwitches() {
+        service(true)
+        service(false)
+        open(false)
+        supported(true)
+        val device = speech
+        device.triggerOnReadyForSpeech(Bundle())
+        device.triggerOnError(SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED)
+        clock.idle()
+        assertSame(device, speech)
+        assertEquals("Language unavailable", status)
+    }
+
+    @Test fun lateEndAfterCancellationKeepsPasswordWarning() {
+        service(true)
+        open(false)
+        supported(true)
+        speech.triggerOnReadyForSpeech(Bundle())
+        field.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        keyboard.onStartInput(field, false)
+        speech.triggerOnEndOfSpeech()
+        clock.idle()
+        assertEquals("Not in password fields", status)
+        assertTrue(speech.isDestroyed)
     }
 
     @Test fun naturalEndAndLateRepliesStayInTheOriginalApp() {
