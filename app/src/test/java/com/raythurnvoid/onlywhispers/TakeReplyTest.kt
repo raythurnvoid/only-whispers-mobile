@@ -108,7 +108,7 @@ class TakeReplyTest {
             override suspend fun call(op: String, fields: JSONObject, block: ByteArray?): JSONObject = error(op)
             override suspend fun text(op: String, base: JSONObject, field: String, value: String): JSONObject = error(op)
         }
-        val screen = LibraryScreen(activity, Pairing(activity), {}, {}, { session }) {}
+        val screen = LibraryScreen(activity, Pairing(activity), {}, {}, { _, _ -> session }) {}
         screen.open(PairedLaptop("Studio", "", selected = true))
         shadowOf(Looper.getMainLooper()).idle()
         screen.afterRecording(result, id)

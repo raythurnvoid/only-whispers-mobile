@@ -8,6 +8,12 @@
     <string name="say_again">Say it again</string>
     <string name="starting">Starting…</string>
     <string name="listening">Listening</string>
+    <string name="trying_computer">Trying %1$s…</string>
+    <string name="computers">Computers</string>
+    <string name="using_computer">Using %1$s</string>
+    <string name="preferred_computer">%1$s · Preferred</string>
+    <string name="keep_recording">Keep recording</string>
+    <string name="restart_on">Discard and restart on %1$s</string>
     <string name="time">%1$d:%2$02d</string>
     <string name="writing">Writing…</string>
     <string name="tap_field">Your text is ready.\nTap the text field to put it there. It is also on %1$s, on Home.</string>

@@ -9,7 +9,7 @@ For the builder of the laptop part in Only Whispers. Both sides use iroh-ffi 2.0
 | Home: the laptop uses the hotspot of the phone | direct | not used |
 | Office Wi-Fi or Ethernet and phone on mobile data | Tailscale on both devices | no app relay |
 
-Pair nearby once. The phone looks nearby first. If that fails, it tries the saved routes. Home, Dictionary and recording use only the chosen computer. The keyboard keeps its list order. A lost answer never triggers a second action.
+Pair nearby once. Try each computer's nearby and saved routes before moving to another computer. A lost answer never triggers a second action.
 
 The app relay setting stays empty. Tailscale handles its own connections. On Windows, the final encrypted pairing reply, library hello and successful keyboard reply may include `tailscale`, a numeric IPv4 address and the receiver port. Keep it with the same encrypted ticket. An older peer can omit or ignore this field. Do not put it in a search, QR code or log. Connect nearby again after a change of address or port.
 
@@ -56,18 +56,20 @@ Never use n0's relays or n0's address service: use `presetMinimal`, and only the
 
 ## Which laptop, and how long
 
-The phone can have several paired laptops. Its list is in the order of the last use: the laptop that wrote the last text is first. A new laptop goes first. When the user taps a laptop in the app, it goes first too. This is not a fixed choice: if that laptop does not answer, the phone uses the other one.
+The keyboard and a fresh Home try the selected computer first, then the others in saved order. An explicit choice in either place sets the preference and puts that computer first. Adding a laptop puts it at the front of the list without replacing an existing preference. Automatic fallback changes neither.
+
+The keyboard starts recording immediately. Opening the list during a search cancels the search and keeps the unsent sound in memory. A choice or dismissal starts a fresh search. After a stream starts, switching computers requires discarding the take and speaking again. Stop ends capture even during a search. Never resend sound after handoff.
 
 The phone starts at the tap on the microphone, while the user speaks:
 
 | Step | What the phone does | Longest time |
 |---|---|---|
 | 1. Search | Asks its network for all paired laptops, 4 times, every 250 ms. If the first one of the list answers, it goes on at once. If only another one answers, it waits the full second for the first one. | 1 s |
-| 2. Direct | Connects to each laptop that answered, in the order of the list, until one works. | 3 s each |
-| 3. Relay | Connects to each paired laptop, in the order of the list, through the relay and with the addresses from the pairing. | 8 s each. Without a relay 3 s each |
-| 4. Tailscale | Try each eligible saved VPN address with the same laptop key and no app relay. | 8 s each |
+| 2. Direct | Try this computer's nearby answer if present. | 3 s |
+| 3. Saved | Try its saved addresses and any configured relay. | 8 s with a relay, 3 s without |
+| 4. Tailscale | Try its eligible saved VPN address with the same laptop key and no app relay. | 8 s |
 
-Longest wait before the error, if every try takes its full time: 23 s with two laptops and a relay, 13 s with two laptops and no relay, 7 s with one laptop and no relay.
+Repeat steps 2 to 4 for the next computer. If discovery ended early and missed it, search again for the remaining computers. Skip unavailable routes. With a silent first computer, saved direct and eligible VPN, the nearby second computer gets its turn after up to 1 + 3 + 8 seconds of network waits. Speaking overlaps this time. Stop does not restart the search.
 
 **No laptop answers at the start.** The phone shows this text and stops recording, also when the user still speaks:
 
@@ -79,7 +81,7 @@ Longest wait before the error, if every try takes its full time: 23 s with two l
 
 It does not show this after a refusal, a Cancel or a lost connection. It also does not show it while pairing: a QR code has no name yet, and the name from the open search comes from a stranger. There it says "No answer. …".
 
-| Case | The text comes after |
+| Case without a VPN route | Search and connection waits |
 |---|---|
 | Laptop asleep or off, or Only Whispers closed, no relay (first version) | 4 s. With two laptops 7 s |
 | The same with a relay | 9 s. With two laptops 17 s |
@@ -352,11 +354,11 @@ The relay lets in only the IDs in its setting `DEVICES` (IDs with commas). An ID
 
 ## Home and Dictionary
 
-The app remembers one selected computer. Only the keyboard may try several computers. An explicit selection sets the keyboard's first choice too. A fallback never moves Home.
+Only a fresh Home may try another computer before opening a library stream. An explicit tap on a computer opens just that computer. Bind all later work, including Record, imports, retries and receipts, to the actual connection. Clear the view before changing libraries.
 
 Use `only-whispers/library/1` after pairing. Each connection has one two-way stream. First send `hello`. While a page is visible, use one control connection. A second connection for audio or upload must send the same session token in its hello. There is one outstanding request per stream. Close both on switching, loss of access or leaving the app. Never store text, drafts, words, sound or operation tokens on the phone.
 
-If opening the library fails, probe the same computer once on `only-whispers/dictation/1`. Send the usual size followed by `{"v":1,"op":"libraryInfo"}` and finish. Send no sound. Only an authenticated old `failed` reply means an update is needed. A new receiver replies `{"library":[1]}`. Keep offline, busy and unpaired errors separate. The keyboard still uses its existing v1 header. An explicit connection test adds `test:true` and saves no history on a new computer.
+If all library connection attempts fail, probe only the originally requested computer once on `only-whispers/dictation/1`. Send the usual size followed by `{"v":1,"op":"libraryInfo"}` and finish. Send no sound. Only an authenticated old `failed` reply means an update is needed. A new receiver replies `{"library":[1]}`. Keep offline, busy and unpaired errors separate. The keyboard still uses its existing v1 header. Only a legacy connection test adds `test:true` and saves no history on a new computer.
 
 ### Wire format
 

@@ -34,7 +34,9 @@ internal class LibraryScreen(
     private val pairing: Pairing,
     private val choose: () -> Unit,
     private val pickFile: (String) -> Unit,
-    private val connect: suspend (PairedLaptop) -> LibraryControl = { Library.connect(activity, pairing, it) },
+    private val connect: suspend (List<PairedLaptop>, (PairedLaptop) -> Unit) -> LibraryControl = { candidates, connected ->
+        Library.connect(activity, pairing, candidates, connected = connected)
+    },
     private val pairAgain: () -> Unit = choose,
     private val askForMicrophone: () -> Unit,
 ) {
@@ -56,7 +58,8 @@ internal class LibraryScreen(
     private val reads = TranscriptReads(activity::writeClip)
     private var scope = MainScope()
     private var link: LibraryControl? = null
-    private var chosen: PairedLaptop? = null
+    var chosen: PairedLaptop? = null
+        private set
     private var expanded = false
     private var retention = ""
     private var h: String? = null
@@ -131,18 +134,24 @@ internal class LibraryScreen(
         })
     }
 
-    fun open(target: PairedLaptop, file: PickedFile? = null, receipt: JSONObject? = null) {
+    private fun showComputer(target: PairedLaptop) {
+        chosen = target
+        computer.text = name
+        computer.contentDescription = activity.getString(R.string.computer_button, name)
+    }
+
+    fun open(target: PairedLaptop, file: PickedFile? = null, receipt: JSONObject? = null, others: List<PairedLaptop> = emptyList()) {
         if (chosen == target && scope.isActive) return
         leave()
         scope = MainScope()
-        chosen = target
+        showComputer(target)
         pending = receipt
-        computer.text = name
-        computer.contentDescription = activity.getString(R.string.computer_button, name)
         state(R.string.connecting)
         work {
-            val connection = connect(target)
-            if (!isActive || target != chosen) {
+            val candidates = if (file == null && receipt == null) listOf(target) + others else listOf(target)
+            // Even a refused hello or a lost reply belongs to the computer that answered.
+            val connection = connect(candidates) { if (isActive) showComputer(it) }
+            if (!isActive) {
                 connection.close()
                 return@work
             }
@@ -240,9 +249,7 @@ internal class LibraryScreen(
                 val receipt = if (code != "denied" && error !is UnknownPhoneException) pending else null
                 leave()
                 pending = receipt
-                chosen = target
-                computer.text = name
-                computer.contentDescription = activity.getString(R.string.computer_button, name)
+                showComputer(target)
                 state(when {
                     uncertain -> R.string.uncertain
                     code == "update" || code == "unsupported" -> R.string.update_computer
@@ -707,7 +714,7 @@ internal class LibraryScreen(
         button.setText(R.string.stop_playing)
         playing = scope.launch {
             try {
-                val media = Library.connect(activity, pairing, target, session)
+                val media = Library.connect(activity, pairing, listOf(target), session)
                 try {
                     media.play(item, expanded) { seconds ->
                         button.text = activity.getString(R.string.play_timer, seconds / 60, seconds % 60)
@@ -843,7 +850,7 @@ internal class LibraryScreen(
                     } else if (file != null && answer.getString("state") == "ready") {
                         val budget = answer.getString("budget").toLong()
                         val upload = scope.async {
-                            val media = Library.connect(activity, pairing, target, connection.hello.getString("session"))
+                            val media = Library.connect(activity, pairing, listOf(target), connection.hello.getString("session"))
                             try {
                                 media.upload(activity.contentResolver, file.uri, size, operation, budget, { cancel.isCompleted }) { sent ->
                                     if (size == null) state.text = activity.getString(R.string.import_bytes, sent)

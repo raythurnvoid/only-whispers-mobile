@@ -43,6 +43,40 @@
             android:textSize="16sp" />
     </FrameLayout>
 
+    <Button
+        android:id="@+id/computer"
+        style="@style/StoneButton"
+        android:layout_width="wrap_content"
+        android:layout_gravity="center_horizontal"
+        android:layout_marginHorizontal="16dp"
+        android:layout_marginTop="6dp"
+        android:accessibilityLiveRegion="polite"
+        android:drawablePadding="8dp"
+        android:drawableTint="@color/laurel"
+        android:ellipsize="middle"
+        android:fontFamily="@font/ebgaramond"
+        android:maxLines="1"
+        android:textAllCaps="false"
+        android:textSize="18sp"
+        android:visibility="gone" />
+
+    <ScrollView
+        android:id="@+id/choices"
+        android:layout_width="match_parent"
+        android:layout_height="132dp"
+        android:layout_marginHorizontal="16dp"
+        android:layout_marginTop="4dp"
+        android:fillViewport="true"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:id="@+id/list"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="vertical" />
+    </ScrollView>
+
     <ImageView
         android:id="@+id/sign"
         android:layout_width="36dp"

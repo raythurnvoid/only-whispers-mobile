@@ -40,6 +40,7 @@ class LibraryScreenTest {
     private val statusRequests = mutableListOf<JSONObject>()
     private var loseStatus = false
     private var expanded = false
+    private val attempts = mutableListOf<List<PairedLaptop>>()
     private val session = object : LibraryControl {
         override val hello = JSONObject("""{"actions":["home","create","words","record"],"retention":"on","h":"1","d":"1","binding":"sample"}""")
         override suspend fun watch(): Nothing = awaitCancellation()
@@ -100,7 +101,9 @@ class LibraryScreenTest {
     private var checkedWord = ""
     private var stillHere = false
     private var entry = """{"row":"sample","rev":"1","status":"ready","value":"Studio note","actions":["text","edit"]}"""
-    private val screen = LibraryScreen(activity, Pairing(activity), {}, {}, {
+    private val screen = LibraryScreen(activity, Pairing(activity), {}, {}, { candidates, connected ->
+        attempts += candidates
+        if (connectionError !is NoAnswerException) connected(candidates.last())
         connectionError?.let { throw it }
         session
     }) {}
@@ -277,11 +280,66 @@ class LibraryScreenTest {
         }
     }
 
+    @Test fun freshHomeUsesTheActualComputerForRecordAndRetry() {
+        val other = PairedLaptop("Office", "")
+        session.hello.put("actions", JSONArray().put("record"))
+        screen.open(target, others = listOf(other))
+        clock.idle()
+        assertEquals(listOf(target, other), attempts.single())
+        assertEquals("Office is the active library", other, screen.chosen)
+        assertEquals("Office", activity.findViewById<Button>(R.id.computer).text)
+        assertEquals(View.VISIBLE, activity.findViewById<View>(R.id.record).visibility)
+        assertEquals(View.VISIBLE, activity.findViewById<View>(R.id.reconnect).visibility)
+        session.hello.put("actions", JSONArray().put("home"))
+        tap(R.id.reconnect)
+        assertEquals(listOf(other), attempts.last())
+        assertEquals(View.GONE, activity.findViewById<View>(R.id.record).visibility)
+        assertTrue(target.selected)
+        assertFalse(other.selected)
+    }
+
+    @Test fun fileAndManualOpenStayOnOneComputer() {
+        val other = PairedLaptop("Office", "")
+        val file = PickedFile("sample", android.net.Uri.EMPTY)
+        screen.open(other, file, others = listOf(target))
+        clock.idle()
+        assertEquals(listOf(other), attempts.single())
+        connectionError = NoAnswerException()
+        screen.open(target)
+        clock.idle()
+        assertEquals(listOf(target), attempts.last())
+        assertEquals(activity.getString(R.string.offline), activity.findViewById<TextView>(R.id.notice).text)
+        assertEquals(View.VISIBLE, activity.findViewById<View>(R.id.reconnect).visibility)
+        assertEquals(0, list.adapter.count)
+    }
+
+    @Test fun fallbackRefusalAndRetryNameTheComputerThatAnswered() {
+        val other = PairedLaptop("Office", "")
+        connectionError = LaptopException("denied")
+        screen.open(target, others = listOf(other))
+        clock.idle()
+        assertEquals(other, screen.chosen)
+        assertEquals(activity.getString(R.string.connection_ended), activity.findViewById<TextView>(R.id.notice).text)
+        assertTrue(calls.isEmpty())
+        tap(R.id.reconnect)
+        assertEquals(listOf(other), attempts.last())
+    }
+
+    @Test fun manualOpenOfAnOldComputerStillOffersAnUpdate() {
+        connectionError = LaptopException("update")
+        open()
+        assertEquals(listOf(target), attempts.single())
+        assertEquals(activity.getString(R.string.update_computer), activity.findViewById<TextView>(R.id.notice).text)
+        assertEquals(View.GONE, activity.findViewById<View>(R.id.record).visibility)
+        assertTrue(calls.isEmpty())
+    }
+
     @Test fun statusUsesTheOriginalViewAndNeverRepeatsTheWrite() {
         session.hello.getJSONArray("actions").put("discarded")
         val receipt = JSONObject("""{"action":"history.delete","operation":"test","binding":"sample","discarded":true}""")
-        screen.open(target, receipt = receipt)
+        screen.open(target, receipt = receipt, others = listOf(PairedLaptop("Office", "")))
         clock.idle()
+        assertEquals(listOf(target), attempts.single())
         assertTrue("switch views before asking for a receipt", "changes" in calls && calls.indexOf("changes") < calls.indexOf("operation.status"))
         assertFalse("never repeat the delete", "history.delete" in calls)
     }

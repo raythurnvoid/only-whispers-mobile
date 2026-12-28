@@ -92,7 +92,7 @@ class TailscaleTest {
         suspend fun run(success: String, vpn: Boolean = true, pairing: Boolean = false): List<String> {
             tried.clear()
             try {
-                Laptop.tryRoutes(listOf(target), mapOf(target.id to nearby), pairing, { vpn }) { computer, addr, _, _ ->
+                Laptop.tryRoutes(listOf(target), { mapOf(target.id to nearby) }, pairing, { vpn }) { computer, addr, _, _ ->
                     assertEquals(target.id, computer.id)
                     assertEquals(target.id, addr.id().toString())
                     assertNull(addr.relayUrl())
@@ -114,11 +114,74 @@ class TailscaleTest {
     }
 
     @Test
+    fun preferredVpnBeatsAnotherNearbyComputerWithoutMovingEither() = runBlocking {
+        val preferred = laptop().copy(name = "Studio", tailscale = remote)
+        val other = laptop().copy(name = "Office", selected = false)
+        val savedOrder = listOf(other, preferred)
+        val tried = mutableListOf<String>()
+        val winner = Laptop.tryRoutes(savedOrder, { ids ->
+            assertEquals(preferred.id, ids.first())
+            mapOf(other.id to nearby)
+        }, false, { true }) { computer, addr, _, _ ->
+            val path = addr.directAddresses().single()
+            tried += path
+            computer.takeUnless { path == saved }
+        }
+        assertEquals("preferred VPN wins before nearby fallback", preferred, winner)
+        assertEquals(listOf(saved, remote), tried)
+        assertEquals(listOf(other, preferred), savedOrder)
+    }
+
+    @Test
+    fun unavailablePreferredUsesTheOtherAnswerOnceOrReportsOffline() = runBlocking {
+        val preferred = laptop().copy(tailscale = remote)
+        val other = laptop().copy(selected = false)
+        val candidates = listOf(preferred, other)
+        var elapsed = 0L
+        val winner = Laptop.tryRoutes(candidates, {
+            elapsed += 1_000
+            mapOf(other.id to nearby)
+        }, false, { true }) { computer, addr, limit, _ ->
+            if (computer == preferred) {
+                elapsed += limit
+                null
+            } else {
+                assertEquals(nearby, addr.directAddresses().single())
+                computer
+            }
+        }
+        assertEquals(other, winner)
+        assertEquals("one discovery, saved direct and VPN", 12_000L, elapsed)
+        assertTrue(preferred.selected)
+        assertFalse(other.selected)
+        val tried = mutableListOf<PairedLaptop>()
+        assertThrows(NoAnswerException::class.java) {
+            runBlocking {
+                Laptop.tryRoutes<Boolean>(candidates, { emptyMap() }, false, { true }) { computer, _, _, _ ->
+                    tried += computer
+                    null
+                }
+            }
+        }
+        assertEquals(listOf(preferred, preferred, other), tried)
+    }
+
+    @Test
+    fun earlyDiscoveryCanMissTheOnlyWorkingComputer() = runBlocking {
+        val first = laptop()
+        val other = laptop().copy(selected = false)
+        val winner = Laptop.tryRoutes(listOf(first, other), { mapOf(it.first() to nearby) }, false, { false }) { computer, addr, _, _ ->
+            computer.takeIf { it == other && addr.directAddresses().single() == nearby }
+        }
+        assertEquals(other, winner)
+    }
+
+    @Test
     fun awayFromHomeOnlyTheChosenComputerGetsTheAction() = runBlocking {
         val target = laptop().copy(tailscale = remote)
         val other = laptop().copy(tailscale = "100.72.1.7:42158")
         val tried = mutableListOf<String>()
-        val connected = Laptop.tryRoutes(listOf(target), emptyMap(), false, { true }) { computer, addr, _, _ ->
+        val connected = Laptop.tryRoutes(listOf(target), { emptyMap() }, false, { true }) { computer, addr, _, _ ->
             assertNotEquals(other.id, computer.id)
             val path = addr.directAddresses().single()
             tried += path

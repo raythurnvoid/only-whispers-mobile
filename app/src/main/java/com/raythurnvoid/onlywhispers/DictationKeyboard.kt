@@ -13,7 +13,10 @@ import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
 import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -21,7 +24,9 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 /** Every app tells the keyboard the type of its field. An app that does not say "password" cannot be detected. */
@@ -66,6 +71,11 @@ class DictationKeyboard : InputMethodService() {
     /** The finished text, while no field has the focus. */
     private var waitingText: String? = null
     private var recorder: Recorder? = null
+    private val pairing by lazy { Pairing(this) }
+    private var laptops = emptyList<PairedLaptop>()
+    private var route = KeyboardRoute()
+    private lateinit var computer: Button
+    private lateinit var choices: ScrollView
     /** What the user sees. */
     private enum class Step { STARTING, LISTENING, WRITING, PROBLEM }
     private var step = Step.STARTING
@@ -109,6 +119,12 @@ class DictationKeyboard : InputMethodService() {
         wave = view.findViewById(R.id.wave)
         stop = view.findViewById(R.id.stop)
         cancel = view.findViewById(R.id.cancel)
+        computer = view.findViewById(R.id.computer)
+        choices = view.findViewById(R.id.choices)
+        computer.setOnClickListener {
+            if (route.picking) route.resume() else route.pick()
+            showComputer()
+        }
         view.minimumHeight = keyboardHeight(0)
         view.setOnApplyWindowInsetsListener { _, insets ->
             view.onApplyWindowInsets(insets).also { view.minimumHeight = keyboardHeight(view.paddingBottom) }
@@ -141,13 +157,21 @@ class DictationKeyboard : InputMethodService() {
     }
 
     private fun startWork(info: EditorInfo) {
-        work?.cancel()
+        val previous = work
+        previous?.cancel()
         val problem = when {
             isPassword(info.inputType) -> R.string.no_password
             !Microphone.isAllowed(this) -> R.string.no_microphone
             else -> null
         }
-        if (problem == null) work = scope.launch { dictate() } else showProblem(getString(problem))
+        if (problem != null) return showProblem(getString(problem))
+        work = scope.launch {
+            // Wait for the old microphone to be released before starting a new take.
+            previous?.join()
+            cancelled = false
+            route = KeyboardRoute()
+            dictate()
+        }
     }
 
     /** The focus moved while this keyboard is open: to another field, to nothing, or to another app. */
@@ -219,27 +243,108 @@ class DictationKeyboard : InputMethodService() {
         super.onDestroy()
     }
 
-    private suspend fun dictate() {
-        val pairing = Pairing(this)
-        val laptops = pairing.laptops()
-        if (laptops.isEmpty()) return showProblem(getString(R.string.not_paired))
-        try {
-            val (text, name) = coroutineScope {
-                // The connection starts while the user speaks, so the wait after Stop is short.
-                val sound = record(this)
-                val laptop = Laptop.connect(this@DictationKeyboard, pairing.phoneKey(), laptops)
-                try {
-                    laptop.dictate(sound, pairing = pairing).also { pairing.putFirst(laptop.paired.id) } to laptop.paired.name
-                } finally {
-                    laptop.close(cancelled)
+    private fun showComputer() {
+        val target = route.destination
+        val preferred = laptops.find { it.selected } ?: laptops.firstOrNull()
+        val enabled = target == null || step != Step.WRITING
+        if (!enabled || step == Step.PROBLEM) route.resume()
+        val picking = route.picking
+        choices.show(picking)
+        computer.keepScreenOn = picking
+        status.show(!picking)
+        wave.show(!picking && step != Step.PROBLEM)
+        computer.show(preferred != null && step != Step.PROBLEM)
+        if (preferred == null || step == Step.PROBLEM) return
+        computer.isEnabled = enabled
+        computer.text = when {
+            target != null -> getString(R.string.using_computer, target.label)
+            picking -> getString(R.string.computers)
+            else -> getString(R.string.trying_computer, preferred.label)
+        }
+        computer.contentDescription = if (enabled) getString(R.string.computer_button, (target ?: preferred).label) else computer.text
+        val icon = if (picking) R.drawable.chevron_up else if (enabled) R.drawable.chevron_down else 0
+        computer.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.laptop, 0, icon, 0)
+        if (!picking) return
+        val list = choices.findViewById<LinearLayout>(R.id.list)
+        list.removeAllViews()
+        choices.scrollTo(0, 0)
+        fun row(label: String, confirm: Boolean = false, action: () -> Unit) {
+            list.addView(Button(this, null, 0, R.style.Found).apply {
+                text = label
+                if (confirm) {
+                    setCompoundDrawablesRelative(null, null, null, null)
+                    gravity = android.view.Gravity.CENTER
+                    textSize = 16f
+                    includeFontPadding = false
+                }
+                setOnClickListener { action() }
+            })
+        }
+        for (laptop in laptops.sortedBy { it.label }) {
+            row(if (laptop.selected) getString(R.string.preferred_computer, laptop.label) else laptop.label) {
+                if (target == null || laptop.id == target.id) {
+                    choose(laptop, restart = false)
+                } else {
+                    list.removeAllViews()
+                    choices.scrollTo(0, 0)
+                    row(getString(R.string.keep_recording), confirm = true) {
+                        route.resume()
+                        showComputer()
+                    }
+                    val since = SystemClock.elapsedRealtime()
+                    row(getString(R.string.restart_on, laptop.label), confirm = true) {
+                        if (SystemClock.elapsedRealtime() - since >= NEW_BUTTON_MS) choose(laptop, restart = true)
+                    }
                 }
             }
+        }
+    }
+
+    private fun choose(laptop: PairedLaptop, restart: Boolean) {
+        if (!route.picking || leaving || restart && recorder?.isStopped != false) return
+        val info = currentInputEditorInfo ?: return
+        if (info.packageName != app || isPassword(info.inputType)) return
+        if (!pairing.select(laptop.id)) {
+            Toast.makeText(this, R.string.choice_failed, Toast.LENGTH_SHORT).show()
+            return
+        }
+        laptops = pairing.laptops()
+        route.resume()
+        showComputer()
+        if (restart) {
+            cancelled = true
+            show(Step.STARTING)
+            computer.show(false)
+            startWork(info)
+        }
+    }
+
+    private suspend fun dictate() {
+        laptops = pairing.laptops()
+        if (laptops.isEmpty()) return showProblem(getString(R.string.not_paired))
+        try {
+            val text = coroutineScope {
+                // The connection starts while the user speaks, so the wait after Stop is short.
+                val sound = record(this)
+                route.run {
+                    val laptop = Laptop.connect(this@DictationKeyboard, pairing.phoneKey(), laptops)
+                    try {
+                        route.handOff(laptop.paired)
+                        showComputer()
+                        laptop.dictate(sound, pairing = pairing)
+                    } finally {
+                        laptop.close(cancelled)
+                    }
+                }
+            }
+            currentCoroutineContext().ensureActive()
             if (write(text)) return goBack()
             waitingText = text
-            showProblem(getString(R.string.tap_field, name), R.drawable.check)
+            showProblem(getString(R.string.tap_field, route.destination!!.label), R.drawable.check)
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
+            currentCoroutineContext().ensureActive()
             val sign = if (error is NoAnswerException) R.drawable.laptop_off else R.drawable.alert
             showProblem(problemText(error), sign, canSayAgain(error))
         }
@@ -255,7 +360,7 @@ class DictationKeyboard : InputMethodService() {
     private fun record(scope: CoroutineScope): ReceiveChannel<ByteArray> {
         wave.clear()
         show(Step.STARTING)
-        val current = Recorder { first, second -> this.scope.launch { hear(first, second) } }
+        val current = Recorder { first, second -> scope.launch { hear(first, second) } }
         recorder = current
         scope.launch {
             while (!current.isStopped) {
@@ -311,7 +416,7 @@ class DictationKeyboard : InputMethodService() {
         sign.setImageResource(problemSign)
         sign.visibility = if (isProblem) View.VISIBLE else View.GONE
         wave.isWriting = next == Step.WRITING
-        wave.visibility = if (isProblem) View.GONE else View.VISIBLE
+        showComputer()
         time.visibility = if (next == Step.LISTENING) View.VISIBLE else View.INVISIBLE
         stop.setText(if (isProblem) R.string.say_again else R.string.stop)
         stop.setCompoundDrawablesRelativeWithIntrinsicBounds(if (isProblem) R.drawable.speak else R.drawable.stop, 0, 0, 0)

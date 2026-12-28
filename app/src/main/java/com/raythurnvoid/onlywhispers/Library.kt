@@ -161,15 +161,22 @@ internal class Library private constructor(
     }
 
     companion object {
-        suspend fun connect(context: Context, pairing: Pairing, chosen: PairedLaptop, session: String? = null): Library {
-            val laptop = Laptop.library(context, pairing, chosen)
+        suspend fun connect(
+            context: Context,
+            pairing: Pairing,
+            candidates: List<PairedLaptop>,
+            session: String? = null,
+            connected: (PairedLaptop) -> Unit = {},
+        ): Library {
+            val laptop = Laptop.library(context, pairing, candidates)
             try {
+                connected(laptop.paired)
                 val (send, recv) = laptop.openStream()
                 val library = Library(laptop, send, recv)
                 val hello = library.call("hello", JSONObject().put("session", session))
                 if (hello.getInt("version") != 1) throw LaptopException("unsupported")
                 if (session != null && hello.getString("session") != session) throw NoAnswerException()
-                pairing.rememberRoute(chosen.id, Tailscale.endpoint(hello.opt("tailscale")))
+                pairing.rememberRoute(laptop.paired.id, Tailscale.endpoint(hello.opt("tailscale")))
                 library.hello = hello
                 return library
             } catch (error: Exception) {

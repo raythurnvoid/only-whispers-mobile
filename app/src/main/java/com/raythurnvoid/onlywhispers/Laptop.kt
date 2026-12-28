@@ -308,14 +308,17 @@ class Laptop private constructor(
         suspend fun connect(context: Context, phoneKey: SecretKey, laptops: List<PairedLaptop>): Laptop =
             connect(context, phoneKey, laptops, DICTATION)
 
-        internal suspend fun library(context: Context, pairing: Pairing, chosen: PairedLaptop): Laptop {
+        internal suspend fun library(context: Context, pairing: Pairing, candidates: List<PairedLaptop>): Laptop {
             val key = pairing.phoneKey()
-            val target = listOf(chosen.current(pairing.laptops()))
+            val saved = pairing.laptops()
+            val target = candidates.first().current(saved)
+            val laptops = listOf(target) + candidates.drop(1).mapNotNull { candidate -> saved.find { it.id == candidate.id } }
             try {
-                return connect(context, key, target, "only-whispers/library/1")
+                return connect(context, key, laptops, "only-whispers/library/1")
             } catch (error: Exception) {
                 if (error !is NoConnectionException && error !is NoAnswerException) throw error
-                val probe = connect(context, key, target)
+                // Check the requested computer for an old version only after trying all library routes.
+                val probe = connect(context, key, listOf(target))
                 try {
                     probe.checkVersion()
                     throw NoAnswerException()
@@ -364,9 +367,7 @@ class Laptop private constructor(
             protocol: String,
         ): Laptop {
             IrohAndroid.installAndroidContext(context.applicationContext)
-            // A laptop gets a new address when the hotspot restarts, so ask for it each time.
-            val found = LaptopFinder.find(laptops.map { it.id })
-            return tryRoutes(laptops, found, protocol == PAIRING, { Tailscale.available(context, it) }) { laptop, address, time, silence ->
+            return tryRoutes(laptops, LaptopFinder::find, protocol == PAIRING, { Tailscale.available(context, it) }) { laptop, address, time, silence ->
                 open(phoneKey, laptop, address, time, protocol, silence)
             }
         }
@@ -375,29 +376,37 @@ class Laptop private constructor(
         // missing reply must never repeat an action or send sound again.
         internal suspend fun <T : Any> tryRoutes(
             laptops: List<PairedLaptop>,
-            found: Map<String, String>,
+            find: suspend (List<String>) -> Map<String, String>,
             pairing: Boolean,
             vpn: (String) -> Boolean,
             attempt: suspend (PairedLaptop, EndpointAddr, Long, () -> Unit) -> T?,
         ): T {
             var silent: String? = null
-            for (laptop in laptops) {
-                val address = found[laptop.id] ?: continue
-                // On the same network no relay is needed. The saved addresses are left out, because iroh can get stuck
-                // when several addresses of the laptop work at once. The answer can be wrong, so do not wait long.
-                val direct = EndpointAddr(laptop.address.id(), null, listOf(address))
-                // A QR code has no name yet.
-                val onSilence = { if (silent == null && laptop.name != "") silent = laptop.name }
-                attempt(laptop, direct, DIRECT_MS, onSilence)?.let { return it }
-            }
-            for (laptop in laptops) {
+            val ordered = laptops.sortedByDescending { it.selected }
+            val ids = ordered.map { it.id }
+            var found = find(ids)
+            var early = ids.first() in found
+            for ((index, laptop) in ordered.withIndex()) {
+                // Discovery can finish early when the first laptop replies but then fails to connect.
+                if (early && laptop.id !in found) {
+                    val more = find(ids.drop(index))
+                    early = laptop.id in more
+                    found = found + more
+                }
+                val address = found[laptop.id]
+                if (address != null) {
+                    // Keep the search result separate. iroh can get stuck with several working addresses.
+                    val direct = EndpointAddr(laptop.address.id(), null, listOf(address))
+                    val onSilence = { if (silent == null && laptop.name != "") silent = laptop.name }
+                    attempt(laptop, direct, DIRECT_MS, onSilence)?.let { return it }
+                }
                 val addresses = laptop.address.directAddresses().filterNot { Tailscale.shared(it.substringBefore(':')) }
                 val relay = laptop.address.relayUrl()?.takeUnless { pairing }
-                if (addresses.isEmpty() && relay == null) continue
-                val saved = EndpointAddr(laptop.address.id(), relay, addresses)
-                attempt(laptop, saved, if (relay == null) DIRECT_MS else RELAY_MS) {}?.let { return it }
-            }
-            if (!pairing) for (laptop in laptops) {
+                if (addresses.isNotEmpty() || relay != null) {
+                    val saved = EndpointAddr(laptop.address.id(), relay, addresses)
+                    attempt(laptop, saved, if (relay == null) DIRECT_MS else RELAY_MS) {}?.let { return it }
+                }
+                if (pairing) continue
                 val endpoint = laptop.tailscale ?: continue
                 if (!vpn(endpoint)) continue
                 val remote = EndpointAddr(laptop.address.id(), null, listOf(endpoint))

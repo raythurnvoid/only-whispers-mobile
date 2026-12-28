@@ -44,17 +44,28 @@ For Tailscale, enable it on both devices and connect nearby first.
    Recording starts when you switch. Wait for **Listening**, speak, then tap **Stop**.
    The text goes into the field. If prompted, tap the field again.
 
+## Choose a computer
+
+Tap the computer name in the voice keyboard or Home to set your preference for both.
+While the keyboard is looking for a computer, you can change the choice and keep speaking.
+If audio is already going to a computer, choose **Discard and restart** to speak again on another one.
+After Stop, let that computer finish.
+
+The keyboard and a fresh Home try your preferred computer first, including its saved
+routes and Tailscale when available. If it cannot connect, the phone tries your other
+paired computers. The screen shows which computer it uses. Your preference stays the same.
+To check one computer on its own, tap its name in the app’s list.
+
 ## Where your data goes
 
 Pair only a phone you trust. Desktop 0.1.83 also gives previously paired phones access
 to transcripts, saved audio and Dictionary words. This includes editing and deleting.
 Remove phones you no longer trust on the computer before upgrading.
 
-Home uses the selected computer. The keyboard can use a different paired computer.
-It tries nearby computers before saved routes. Audio goes to the computer while you speak.
+Audio goes to the computer shown in the keyboard while you speak.
 The computer sends the text back. Its settings control what it saves and whether it
 sends audio or text to online services.
-Edits, word changes and files you import go to the computer too.
+Recordings, edits, word changes and files you import stay with the computer shown in Home.
 Pairing details are encrypted on the phone. Text you copy goes to Android's clipboard.
 
 ## Update

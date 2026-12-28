@@ -47,6 +47,7 @@ class MainActivity : Activity() {
     private var detail: Dialog? = null
     private lateinit var home: LibraryScreen
     private var pickerBinding: String? = null
+    private var pickerComputer: PairedLaptop? = null
     private var picked: PickedFile? = null
     private var setup = false
     private var keyboardSetup = false
@@ -101,7 +102,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        if (setup) chooseComputer() else openHome()
+        if (setup) chooseComputer() else if (home.chosen == null) openHome()
     }
 
     private fun chooseComputer() {
@@ -113,23 +114,28 @@ class MainActivity : Activity() {
         look()
     }
 
-    private fun openHome() {
+    private fun openHome(manual: Boolean = false) {
         val file = picked
         picked = null
+        val source = pickerComputer
+        pickerComputer = null
         setup = false
         showResult("")
-        val selected = pairing.laptops().find { it.selected }
+        val laptops = pairing.laptops()
+        val selected = source ?: laptops.find { it.selected }
         if (selected == null || !localNetworkAllowed()) return chooseComputer()
         looking?.cancel()
         testing?.cancel()
         keyboardSetup = false
         findViewById<View>(R.id.setup).show(false)
         findViewById<View>(R.id.library).show(true)
-        home.open(selected, file)
+        val others = if (manual || source != null) emptyList() else laptops.filterNot { it.selected }
+        home.open(selected, file, others = others)
     }
 
     private fun pickFile(binding: String) {
         pickerBinding = binding
+        pickerComputer = home.chosen
         home.leave()
         try {
             startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -302,7 +308,7 @@ class MainActivity : Activity() {
                 text = twoLines(laptop.label, state(laptop), sign(laptop))
                 isChecked = laptop.selected
                 setOnClickListener {
-                    if (pairing.select(laptop.id)) openHome() else showResult(getString(R.string.choice_failed))
+                    if (pairing.select(laptop.id)) openHome(manual = true) else showResult(getString(R.string.choice_failed))
                 }
             }
             menu(row.findViewById(R.id.menu), laptop)
