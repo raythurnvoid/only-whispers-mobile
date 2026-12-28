@@ -81,18 +81,19 @@ class KeyboardRouteTest {
 
     @Test fun noNearbyAnswerIsTrustedAndASecondDialCanFailBeforeSpeech() = runBlocking {
         val attempts = mutableListOf<String>()
-        val answer = keyboardRoute(both, { mapOf(it.first() to nearby) }, { false }, {
+        val third = pc("Third", false)
+        val answer = keyboardRoute(both + third, { mapOf(it.first() to nearby) }, { false }, {
             assertFalse(vpn in it.address.directAddresses())
             it.address.directAddresses() == listOf(nearby)
         }) { path, stop ->
             attempts += path.computer.name
-            if (path.computer == studio) null else {
+            if (path.computer != third) null else {
                 stop()
                 "Ready"
             }
         }
-        assertEquals("Ready", answer)
-        assertEquals(listOf("Studio", "Office"), attempts)
+        assertEquals("third nearby computer still reachable", "Ready", answer)
+        assertEquals(listOf("Studio", "Office", "Third"), attempts)
         val none = keyboardRoute(both, { mapOf(office.id to nearby) }, { true }, { false }) { _, _ ->
             error("a discovery reply is not readiness")
         }

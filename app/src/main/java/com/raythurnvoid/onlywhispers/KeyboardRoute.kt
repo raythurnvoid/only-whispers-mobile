@@ -34,13 +34,11 @@ internal suspend fun keyboardRoute(
         }
     }
 
-    // Discovery ends early when the first computer answers. Find any missing alternatives.
-    val missing = ids.filterNot(found::containsKey)
-    val more = if (first != null && missing.isNotEmpty()) async { find(missing) } else null
     val checks = ordered.mapIndexed { index, laptop ->
         async {
             if (index != 0) {
-                val answer = found[laptop.id] ?: more?.await()?.get(laptop.id)
+                // Discovery can end at the first reply. Search for each missed computer separately.
+                val answer = found[laptop.id] ?: if (first != null) find(listOf(laptop.id))[laptop.id] else null
                 if (answer != null) nearby(laptop, answer)?.let { return@async it }
             }
             // One authenticated dial for this peer. Let iroh try the saved IPs together.
@@ -54,23 +52,18 @@ internal suspend fun keyboardRoute(
             KeyboardPath(laptop, EndpointAddr(address.id(), relay, addresses), time).takeIf { probe(it) }
         }
     }
-    fun stopChecks() {
-        more?.cancel()
-        checks.forEach { it.cancel() }
-    }
     try {
         // A faster alternative cannot beat an explicit choice, including over a VPN.
         for (check in checks) {
             val path = check.await() ?: continue
             ensureActive()
             use(path) {
-                stopChecks()
+                checks.forEach { it.cancel() }
                 checks.joinAll()
-                more?.join()
             }?.let { return@supervisorScope it }
         }
         null
     } finally {
-        stopChecks()
+        checks.forEach { it.cancel() }
     }
 }
