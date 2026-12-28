@@ -22,6 +22,8 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -69,18 +71,21 @@ internal fun libraryFailure(reason: String?, name: String, error: Exception): Ex
 /** An open connection to a paired laptop. The message contract is in CONTRACT.md. */
 class Laptop private constructor(
     val paired: PairedLaptop,
-    private val endpoint: Endpoint,
+    private val endpoint: Endpoint?,
     private val connection: Connection,
 ) {
     /** iroh keeps its UDP ports open until all these objects are closed. */
-    private val objects = mutableListOf<AutoCloseable>(connection, endpoint)
+    private val objects = listOfNotNull<AutoCloseable>(connection, endpoint).toMutableList()
 
     /** "direct" on the same network, "relay" when a server between the devices passes the data on. */
     val path: String
         get() = connection.paths().firstOrNull { it.isSelected }?.let { if (it.isRelay) "relay" else "direct" } ?: "none"
 
     /** Sends the sound while it is recorded. The text comes after the end of the sound. */
-    suspend fun dictate(sound: ReceiveChannel<ByteArray>, test: Boolean = false, pairing: Pairing? = null): String {
+    suspend fun dictate(sound: ReceiveChannel<ByteArray>, test: Boolean = false): String =
+        dictate({ sound }, test, null)
+
+    private suspend fun dictate(sound: suspend () -> ReceiveChannel<ByteArray>, test: Boolean, pairing: Pairing?): String {
         val reply = sendSound(sound, test = test)
         if (reply.has("error")) throw LaptopException(reply.getString("error"))
         val text = reply.getString("text")
@@ -89,14 +94,14 @@ class Laptop private constructor(
     }
 
     internal suspend fun sendSound(
-        sound: ReceiveChannel<ByteArray>,
+        sound: suspend () -> ReceiveChannel<ByteArray>,
         take: String? = null,
         test: Boolean = false,
         onStop: () -> Unit = {},
     ): JSONObject = try {
         val (send, recv) = openStream()
         send.sendMessage(soundHeader(take, test))
-        for (part in sound) send.writeAll(part)
+        for (part in sound()) send.writeAll(part)
         send.finish()
         onStop()
         val reply = recv.reply(REPLY_MS, take) ?: throw NoTextException(
@@ -233,14 +238,14 @@ class Laptop private constructor(
 
     private suspend fun end(code: Long, reason: String) = withContext(NonCancellable) {
         connection.close(code, reason.toByteArray())
-        endpoint.shutdown()
+        endpoint?.shutdown()
         objects.forEach { it.close() }
     }
 
     companion object {
         const val SAMPLE_RATE = 16_000
-        private const val DIRECT_MS = 3_000L
-        private const val RELAY_MS = 8_000L
+        internal const val DIRECT_MS = 3_000L
+        internal const val RELAY_MS = 8_000L
         // Pairing nearby tries only once. With weak Wi-Fi the first packets can get lost.
         private const val NEAR_MS = 8_000L
         private const val PAIR_MS = 10_000L
@@ -307,6 +312,66 @@ class Laptop private constructor(
         /** Connects to the first laptop of the list that works. */
         suspend fun connect(context: Context, phoneKey: SecretKey, laptops: List<PairedLaptop>): Laptop =
             connect(context, phoneKey, laptops, DICTATION)
+
+        /** One phone endpoint for the whole search. Each receiver allows one stream per connection. */
+        internal suspend fun keyboard(
+            context: Context,
+            pairing: Pairing,
+            laptops: List<PairedLaptop>,
+            cancelled: () -> Boolean,
+            start: suspend (PairedLaptop) -> ReceiveChannel<ByteArray>,
+        ): String? {
+            if (laptops.isEmpty()) return null
+            IrohAndroid.installAndroidContext(context.applicationContext)
+            val relays = RelayMap.empty()
+            laptops.mapNotNull { it.address.relayUrl() }.distinct().forEach { relays.insert(RelayConfig(it)) }
+            val endpoint = bind(pairing.phoneKey(), relays)
+            suspend fun dial(path: KeyboardPath): Laptop? = try {
+                val connection = withTimeoutOrNull(path.timeout) { endpoint.connect(path.address, DICTATION.toByteArray()) }
+                connection?.let { Laptop(path.computer, null, it) }
+            } catch (_: IrohException) {
+                null
+            }
+            try {
+                return keyboardRoute(laptops, LaptopFinder::find, { Tailscale.available(context, it) }, probe = { path ->
+                    val check = dial(path) ?: return@keyboardRoute false
+                    try {
+                        check.checkVersion()
+                        true
+                    } catch (error: Exception) {
+                        // Desktop 0.1.80 understands dictation but rejects libraryInfo.
+                        when (val reason = check.libraryError(error)) {
+                            is LaptopException -> if (reason.code == "update") true else throw reason
+                            is IrohException, is NoAnswerException -> false
+                            else -> throw reason
+                        }
+                    } finally {
+                        check.close()
+                    }
+                }) { path, stopChecks ->
+                    val laptop = dial(path) ?: return@keyboardRoute null
+                    var started = false
+                    try {
+                        currentCoroutineContext().ensureActive()
+                        path.computer.current(pairing.laptops())
+                        laptop.dictate({
+                            currentCoroutineContext().ensureActive()
+                            stopChecks()
+                            val current = path.computer.current(pairing.laptops())
+                            started = true
+                            start(current)
+                        }, false, pairing)
+                    } catch (error: Exception) {
+                        if (started || error !is LostSoundException && error !is IrohException) throw error
+                        null
+                    } finally {
+                        laptop.close(cancelled = cancelled() || !started)
+                    }
+                }
+            } finally {
+                shutdown(endpoint)
+            }
+        }
 
         internal suspend fun library(context: Context, pairing: Pairing, candidates: List<PairedLaptop>): Laptop {
             val key = pairing.phoneKey()
@@ -457,14 +522,7 @@ class Laptop private constructor(
         ): Laptop? {
             val relays = RelayMap.empty()
             address.relayUrl()?.let { relays.insert(RelayConfig(it)) }
-            // The minimal preset uses no servers of n0. The only relay is the one of the laptop, if it has one.
-            val endpoint = Endpoint.bind(
-                EndpointOptions(
-                    preset = presetMinimal(),
-                    secretKey = phoneKey.toBytes(),
-                    relayMode = if (relays.isEmpty()) RelayMode.disabled() else RelayMode.custom(relays),
-                ),
-            )
+            val endpoint = bind(phoneKey, relays)
             var connection: Connection? = null
             try {
                 connection = withTimeout(timeMs) { endpoint.connect(address, protocol.toByteArray()) }
@@ -475,9 +533,21 @@ class Laptop private constructor(
             } catch (_: IrohException) {
                 return null
             } finally {
-                // This takes 3 seconds when nobody answers. Do not wait for it.
-                if (connection == null) CoroutineScope(Dispatchers.IO).launch { endpoint.use { it.shutdown() } }
+                if (connection == null) shutdown(endpoint)
             }
+        }
+
+        private suspend fun bind(phoneKey: SecretKey, relays: RelayMap) = Endpoint.bind(
+            EndpointOptions(
+                preset = presetMinimal(),
+                secretKey = phoneKey.toBytes(),
+                relayMode = if (relays.isEmpty()) RelayMode.disabled() else RelayMode.custom(relays),
+            ),
+        )
+
+        // This takes 3 seconds when nobody answers. Do not wait for it.
+        private fun shutdown(endpoint: Endpoint) {
+            CoroutineScope(Dispatchers.IO).launch { endpoint.use { it.shutdown() } }
         }
     }
 }

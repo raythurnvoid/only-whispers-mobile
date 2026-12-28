@@ -18,6 +18,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
@@ -73,12 +74,20 @@ class DictationKeyboard : InputMethodService() {
     private var recorder: Recorder? = null
     private val pairing by lazy { Pairing(this) }
     private var laptops = emptyList<PairedLaptop>()
-    private var route = KeyboardRoute()
+    private val connect: suspend (Context, Pairing, List<PairedLaptop>, () -> Boolean,
+        suspend (PairedLaptop) -> ReceiveChannel<ByteArray>) -> String? = Laptop.Companion::keyboard
+    private var picking = false
+    private var target: PairedLaptop? = null
+    private var google: GoogleSpeech? = null
+    private var localGoogle = false
+    private var consent: CompletableDeferred<Unit>? = null
+    private var fieldId = 0
+    private var allowChoice = false
     private lateinit var computer: Button
     private lateinit var choices: ScrollView
     /** What the user sees. */
-    private enum class Step { STARTING, LISTENING, WRITING, PROBLEM }
-    private var step = Step.STARTING
+    private enum class Step { CHECKING, GOOGLE, ALLOW, STARTING, LISTENING, WRITING, PROBLEM }
+    private var step = Step.CHECKING
     private var listeningSince = 0L
     private var problem = ""
     private var problemSign = 0
@@ -122,8 +131,15 @@ class DictationKeyboard : InputMethodService() {
         computer = view.findViewById(R.id.computer)
         choices = view.findViewById(R.id.choices)
         computer.setOnClickListener {
-            if (route.picking) route.resume() else route.pick()
-            showComputer()
+            picking = !picking
+            if (step == Step.LISTENING || step == Step.PROBLEM) {
+                show(step)
+            } else if (picking) {
+                work?.cancel()
+                show(Step.CHECKING)
+            } else {
+                startWork(currentInputEditorInfo)
+            }
         }
         view.minimumHeight = keyboardHeight(0)
         view.setOnApplyWindowInsetsListener { _, insets ->
@@ -156,9 +172,17 @@ class DictationKeyboard : InputMethodService() {
         startWork(info)
     }
 
-    private fun startWork(info: EditorInfo) {
+    private fun startWork(info: EditorInfo?) {
+        if (leaving) return
+        if (info == null || info.packageName != app) return goBack()
         val previous = work
         previous?.cancel()
+        fieldId = info.fieldId
+        picking = false
+        target = null
+        google = null
+        recorder = null
+        show(Step.CHECKING)
         val problem = when {
             isPassword(info.inputType) -> R.string.no_password
             !Microphone.isAllowed(this) -> R.string.no_microphone
@@ -169,7 +193,6 @@ class DictationKeyboard : InputMethodService() {
             // Wait for the old microphone to be released before starting a new take.
             previous?.join()
             cancelled = false
-            route = KeyboardRoute()
             dictate()
         }
     }
@@ -178,7 +201,7 @@ class DictationKeyboard : InputMethodService() {
     private fun goOnIn(info: EditorInfo, restarting: Boolean) {
         val text = waitingText
         when {
-            info.packageName != app -> goBack()
+            changedField(info) -> goBack()
             text != null -> if (write(text)) goBack()
             isPassword(info.inputType) -> {
                 work?.cancel()
@@ -186,7 +209,7 @@ class DictationKeyboard : InputMethodService() {
             }
             // A message is on the keyboard. The user taps a field to go on, so the normal keyboard comes back.
             // Right after turning the phone it is no tap.
-            work?.isActive != true && !restarting && hasField() && SystemClock.elapsedRealtime() - viewSince > TURN_MS -> goBack()
+            !picking && work?.isActive != true && !restarting && hasField() && SystemClock.elapsedRealtime() - viewSince > TURN_MS -> goBack()
         }
     }
 
@@ -211,6 +234,10 @@ class DictationKeyboard : InputMethodService() {
     override fun onStartInput(attribute: EditorInfo, restarting: Boolean) {
         super.onStartInput(attribute, restarting)
         if (app == null) app = attribute.packageName
+        if (shown > 0 && !leaving && (changedField(attribute) || isPassword(attribute.inputType))) {
+            goOnIn(attribute, restarting)
+            return
+        }
         if (shown > 0 || again) return
         asking?.cancel()
         if (!hasField()) asking = scope.launch { askToShow(opened + FOCUS_LOSS_MS) }
@@ -231,6 +258,9 @@ class DictationKeyboard : InputMethodService() {
     /** Android gives this keyboard a connection to nowhere when no field has the focus. A text that goes there is lost. */
     private fun hasField() = currentInputConnection.let { it != null && it !== currentInputBinding?.connection }
 
+    private fun changedField(info: EditorInfo) = info.packageName != app ||
+        fieldId > 0 && info.fieldId > 0 && fieldId != info.fieldId
+
     /** Is still "open" when this app ended while the keyboard was open. */
     private fun state() = getSharedPreferences("keyboard", MODE_PRIVATE)
 
@@ -244,26 +274,26 @@ class DictationKeyboard : InputMethodService() {
     }
 
     private fun showComputer() {
-        val target = route.destination
-        val preferred = laptops.find { it.selected } ?: laptops.firstOrNull()
-        val enabled = target == null || step != Step.WRITING
-        if (!enabled || step == Step.PROBLEM) route.resume()
-        val picking = route.picking
+        val target = target
+        val preferred = laptops.find { it.selected }
+        val enabled = laptops.isNotEmpty() && step != Step.WRITING && step != Step.STARTING
+        if (!enabled) picking = false
         choices.show(picking)
         computer.keepScreenOn = picking
         status.show(!picking)
-        wave.show(!picking && step != Step.PROBLEM)
-        computer.show(preferred != null && step != Step.PROBLEM)
-        if (preferred == null || step == Step.PROBLEM) return
+        wave.show(!picking && (step == Step.LISTENING || step == Step.WRITING))
+        val usingGoogle = google != null && step in listOf(Step.STARTING, Step.LISTENING, Step.WRITING)
+        computer.show(usingGoogle || laptops.isNotEmpty() && (step != Step.PROBLEM || allowChoice))
         computer.isEnabled = enabled
         computer.text = when {
-            target != null -> getString(R.string.using_computer, target.label)
-            picking -> getString(R.string.computers)
-            else -> getString(R.string.trying_computer, preferred.label)
+            usingGoogle -> getString(if (localGoogle) R.string.google_local else R.string.google_regular)
+            target != null && step != Step.PROBLEM -> getString(R.string.using_computer, target.label)
+            picking || preferred == null -> getString(R.string.computers)
+            else -> getString(R.string.preferred_computer, preferred.label)
         }
-        computer.contentDescription = if (enabled) getString(R.string.computer_button, (target ?: preferred).label) else computer.text
+        computer.contentDescription = if (enabled) getString(R.string.computer_button, computer.text) else computer.text
         val icon = if (picking) R.drawable.chevron_up else if (enabled) R.drawable.chevron_down else 0
-        computer.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.laptop, 0, icon, 0)
+        computer.setCompoundDrawablesRelativeWithIntrinsicBounds(if (usingGoogle) 0 else R.drawable.laptop, 0, icon, 0)
         if (!picking) return
         val list = choices.findViewById<LinearLayout>(R.id.list)
         list.removeAllViews()
@@ -282,14 +312,14 @@ class DictationKeyboard : InputMethodService() {
         }
         for (laptop in laptops.sortedBy { it.label }) {
             row(if (laptop.selected) getString(R.string.preferred_computer, laptop.label) else laptop.label) {
-                if (target == null || laptop.id == target.id) {
+                if (step != Step.LISTENING || laptop.id == target?.id) {
                     choose(laptop, restart = false)
                 } else {
                     list.removeAllViews()
                     choices.scrollTo(0, 0)
                     row(getString(R.string.keep_recording), confirm = true) {
-                        route.resume()
-                        showComputer()
+                        picking = false
+                        show(step)
                     }
                     val since = SystemClock.elapsedRealtime()
                     row(getString(R.string.restart_on, laptop.label), confirm = true) {
@@ -301,59 +331,96 @@ class DictationKeyboard : InputMethodService() {
     }
 
     private fun choose(laptop: PairedLaptop, restart: Boolean) {
-        if (!route.picking || leaving || restart && recorder?.isStopped != false) return
+        if (!picking || leaving || restart && (step != Step.LISTENING || recorder?.isStopped == true)) return
         val info = currentInputEditorInfo ?: return
-        if (info.packageName != app || isPassword(info.inputType)) return
+        if (changedField(info) || isPassword(info.inputType)) return
         if (!pairing.select(laptop.id)) {
             Toast.makeText(this, R.string.choice_failed, Toast.LENGTH_SHORT).show()
+            laptops = pairing.laptops()
+            if (laptops.isEmpty() && step == Step.CHECKING) startWork(info) else show(step)
             return
         }
         laptops = pairing.laptops()
-        route.resume()
-        showComputer()
-        if (restart) {
-            cancelled = true
-            show(Step.STARTING)
-            computer.show(false)
-            startWork(info)
-        }
+        picking = false
+        if (!restart && step == Step.LISTENING) return show(step)
+        cancelled = restart
+        startWork(info)
     }
 
     private suspend fun dictate() {
-        laptops = pairing.laptops()
-        if (laptops.isEmpty()) return showProblem(getString(R.string.not_paired))
         try {
+            laptops = pairing.laptops()
+            show(Step.CHECKING)
             val text = coroutineScope {
-                // The connection starts while the user speaks, so the wait after Stop is short.
-                val sound = record(this)
-                route.run {
-                    val laptop = Laptop.connect(this@DictationKeyboard, pairing.phoneKey(), laptops)
-                    try {
-                        route.handOff(laptop.paired)
-                        showComputer()
-                        laptop.dictate(sound, pairing = pairing)
-                    } finally {
-                        laptop.close(cancelled)
-                    }
-                }
+                connect(this@DictationKeyboard, pairing, laptops, { cancelled }) { laptop ->
+                    currentCoroutineContext().ensureActive()
+                    target = laptop
+                    record(this)
+                } ?: googleSpeech()
             }
             currentCoroutineContext().ensureActive()
             if (write(text)) return goBack()
             waitingText = text
-            showProblem(getString(R.string.tap_field, route.destination!!.label), R.drawable.check)
+            showProblem(target?.let { getString(R.string.tap_field, it.label) } ?: getString(R.string.google_ready), R.drawable.check)
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
             currentCoroutineContext().ensureActive()
+            if (google != null) {
+                val message = (error as? SpeechProblem)?.messageId ?: R.string.google_failed
+                return showProblem(getString(message), sayAgain = true)
+            }
             val sign = if (error is NoAnswerException) R.drawable.laptop_off else R.drawable.alert
-            showProblem(problemText(error), sign, canSayAgain(error))
+            showProblem(problemText(error), sign, canSayAgain(error), error is UnknownPhoneException)
+        }
+    }
+
+    private suspend fun googleSpeech(): String = coroutineScope {
+        ensureActive()
+        if (!Microphone.real) throw NoAnswerException()
+        show(Step.GOOGLE)
+        val service = GoogleSpeech(this@DictationKeyboard)
+        google = service
+        var timer: Job? = null
+        try {
+            service.recognize(
+                allowOnline = {
+                    if (!state().getBoolean(GoogleSpeech.ONLINE, false)) {
+                        val answer = CompletableDeferred<Unit>()
+                        consent = answer
+                        show(Step.ALLOW)
+                        answer.await()
+                    }
+                },
+                starting = { local ->
+                    localGoogle = local
+                    wave.clear()
+                    show(Step.STARTING)
+                },
+                ready = {
+                    if (step == Step.STARTING) {
+                        hear(0f, 0f)
+                        timer = launch {
+                            while (step == Step.LISTENING) {
+                                showTime()
+                                delay(100)
+                            }
+                        }
+                    }
+                },
+                level = { if (step == Step.LISTENING) wave.add(it, it) },
+                ended = { show(Step.WRITING) },
+            )
+        } finally {
+            consent = null
+            timer?.cancel()
         }
     }
 
     /** Writes nothing and returns false when no field of the app has the focus, or a password field. */
     private fun write(text: String): Boolean {
-        val field = currentInputEditorInfo
-        if (!hasField() || field.packageName != app || isPassword(field.inputType)) return false
+        val field = currentInputEditorInfo ?: return false
+        if (!hasField() || changedField(field) || isPassword(field.inputType)) return false
         return currentInputConnection.commitText(fieldText(text, field.inputType), 1)
     }
 
@@ -386,23 +453,39 @@ class DictationKeyboard : InputMethodService() {
         // This tap was meant for the last button in this place.
         if (leaving || SystemClock.elapsedRealtime() - buttonSince < NEW_BUTTON_MS) return
         stop.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-        if (step == Step.PROBLEM) startWork(currentInputEditorInfo) else recorder?.stop()
+        when (step) {
+            Step.PROBLEM -> startWork(currentInputEditorInfo)
+            Step.ALLOW -> {
+                state().edit().putBoolean(GoogleSpeech.ONLINE, true).apply()
+                consent?.complete(Unit)
+            }
+            Step.LISTENING -> if (google != null) {
+                show(Step.WRITING)
+                google?.stop()
+            } else recorder?.stop()
+            else -> Unit
+        }
     }
 
     /** The first line of [message] is the title. */
-    private fun showProblem(message: String, sign: Int = R.drawable.alert, sayAgain: Boolean = false) {
+    private fun showProblem(message: String, sign: Int = R.drawable.alert, sayAgain: Boolean = false, choose: Boolean = false) {
         recorder?.stop()
+        picking = false
         problem = message
         problemSign = sign
         canSayAgain = sayAgain
+        allowChoice = sayAgain || choose
         show(Step.PROBLEM)
     }
 
     private fun show(next: Step) {
         val isProblem = next == Step.PROBLEM
-        if (isProblem != (step == Step.PROBLEM)) buttonSince = SystemClock.elapsedRealtime()
+        if (step != next) buttonSince = SystemClock.elapsedRealtime()
         step = next
         status.text = when (next) {
+            Step.CHECKING -> getString(R.string.checking)
+            Step.GOOGLE -> getString(R.string.checking_google)
+            Step.ALLOW -> getString(R.string.google_prompt)
             Step.STARTING -> getString(R.string.starting)
             Step.LISTENING -> getString(R.string.listening)
             Step.WRITING -> getString(R.string.writing)
@@ -410,19 +493,27 @@ class DictationKeyboard : InputMethodService() {
         }
         // The user speaks and does not touch the screen.
         status.keepScreenOn = !isProblem
-        // "Say it again" stands on the button already.
-        more.text = if (isProblem) problem.substringAfter("\n", "").takeIf { it != getString(R.string.say_again) + "." } else null
-        more.visibility = if (more.text.isEmpty()) View.GONE else View.VISIBLE
+        more.text = when (next) {
+            Step.ALLOW -> getString(R.string.google_explain)
+            Step.STARTING, Step.LISTENING, Step.WRITING ->
+                if (google != null && !localGoogle) getString(R.string.google_online_note) else null
+            Step.PROBLEM -> problem.substringAfter("\n", "").takeIf { it != getString(R.string.say_again) + "." }
+            else -> null
+        }
+        more.show(!picking && more.text.isNotEmpty())
         sign.setImageResource(problemSign)
-        sign.visibility = if (isProblem) View.VISIBLE else View.GONE
+        sign.show(!picking && isProblem)
         wave.isWriting = next == Step.WRITING
         showComputer()
         time.visibility = if (next == Step.LISTENING) View.VISIBLE else View.INVISIBLE
-        stop.setText(if (isProblem) R.string.say_again else R.string.stop)
-        stop.setCompoundDrawablesRelativeWithIntrinsicBounds(if (isProblem) R.drawable.speak else R.drawable.stop, 0, 0, 0)
-        stop.isEnabled = next != Step.STARTING
+        stop.setText(when (next) {
+            Step.ALLOW -> R.string.google_allow
+            Step.PROBLEM -> if (google != null) R.string.try_again else R.string.say_again
+            else -> R.string.stop
+        })
+        stop.setCompoundDrawablesRelativeWithIntrinsicBounds(if (next == Step.LISTENING) R.drawable.stop else R.drawable.speak, 0, 0, 0)
         // Not GONE: then the text would move, and nothing may take the place of Stop for a second tap.
-        stop.visibility = if (next == Step.WRITING || isProblem && !canSayAgain) View.INVISIBLE else View.VISIBLE
+        stop.visibility = if (next == Step.LISTENING || next == Step.ALLOW || isProblem && canSayAgain && !picking) View.VISIBLE else View.INVISIBLE
         cancel.setText(if (isProblem) R.string.back else R.string.cancel)
         cancel.setCompoundDrawablesRelativeWithIntrinsicBounds(if (isProblem) R.drawable.back else R.drawable.cancel, 0, 0, 0)
         showTime()

@@ -1,127 +1,128 @@
 package com.raythurnvoid.onlywhispers
 
+import computer.iroh.EndpointAddr
+import computer.iroh.EndpointTicket
+import computer.iroh.SecretKey
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.channels.toList
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withContext
 import org.junit.Assert.*
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
 class KeyboardRouteTest {
-    private val first = PairedLaptop("Studio", "", selected = true)
-    private val other = PairedLaptop("Office", "")
-    private val route = KeyboardRoute()
-
-    @Test(timeout = 5000) fun stopDuringChoiceKeepsAllUnsentSoundAndRejectsLateConnection() = runBlocking {
-        val sound = Channel<Int>(Channel.UNLIMITED)
-        val started = CompletableDeferred<Unit>()
-        val late = CompletableDeferred<Unit>()
-        val sent = mutableListOf<PairedLaptop>()
-        val result = async {
-            route.run {
-                val target = if (started.complete(Unit)) {
-                    // This connection finishes after cancellation.
-                    withContext(NonCancellable) { late.await() }
-                    first
-                } else other
-                route.handOff(target)
-                sent += target
-                sound.toList().joinToString()
-            }
-        }
-        sound.send(1)
-        started.await()
-        route.pick()
-        sound.send(2)
-        sound.close()
-        route.resume()
-        late.complete(Unit)
-        val text = result.await()
-        assertEquals("only Office receives the unsent take", listOf(other), sent)
-        assertEquals("1, 2", text)
-        assertEquals(other, route.destination)
+    private val saved = "192.0.2.5:42158"
+    private val vpn = "100.72.1.1:42160"
+    private val nearby = "192.0.2.6:42158"
+    private fun pc(name: String, preferred: Boolean): PairedLaptop {
+        val address = EndpointAddr(SecretKey.generate().public(), null, listOf(saved))
+        return PairedLaptop(name, EndpointTicket.fromAddr(address).toString(), preferred, tailscale = vpn)
     }
 
-    @Test(timeout = 5000) fun oldSearchFailureDoesNotCancelTheNewChoice() = runBlocking {
-        val started = CompletableDeferred<Unit>()
-        val result = async {
-            route.run {
-                if (started.complete(Unit)) {
-                    try {
-                        awaitCancellation()
-                    } finally {
-                        throw NoAnswerException()
-                    }
-                }
-                route.handOff(other)
-                "Only Office"
+    private val studio = pc("Studio", true)
+    private val office = pc("Office", false)
+    private val both = listOf(office, studio)
+
+    @Test(timeout = 5000) fun savedVpnAndAlternativeOverlapButPreferenceWins() = runBlocking {
+        val other = CompletableDeferred<Unit>()
+        val route = keyboardRoute(both, { ids ->
+            assertEquals(studio.id, ids.first())
+            mapOf(office.id to nearby)
+        }, { true }, { path ->
+            if (path.computer == studio) {
+                assertEquals("check both saved addresses together", setOf(saved, vpn), path.address.directAddresses().toSet())
+                assertEquals(8_000L, path.timeout)
+                other.await()
+            } else {
+                assertEquals(listOf(nearby), path.address.directAddresses())
+                other.complete(Unit)
             }
-        }
-        started.await()
-        route.pick()
-        route.resume()
-        assertEquals("Only Office", result.await())
+            true
+        }) { path, stop -> stop(); path.computer.name }
+        assertEquals("a faster alternative cannot beat the preferred VPN", "Studio", route)
     }
 
-    @Test(timeout = 5000) fun openingChoicesAfterHandoffKeepsTheOriginalResult() = runBlocking {
-        val started = CompletableDeferred<Unit>()
-        val stop = CompletableDeferred<String>()
-        var sends = 0
-        val result = async {
-            route.run {
-                route.handOff(first)
-                sends++
-                started.complete(Unit)
-                stop.await()
-            }
-        }
-        started.await()
-        route.pick()
-        stop.complete("One result")
-        assertEquals("One result", result.await())
-        assertEquals(1, sends)
-    }
-
-    @Test(timeout = 5000) fun cancelWithPickerOpenDoesNotRestart() = runBlocking {
-        val started = CompletableDeferred<Unit>()
-        var attempts = 0
-        val result = async {
-            route.run {
-                attempts++
-                started.complete(Unit)
-                awaitCancellation()
-            }
-        }
-        started.await()
-        route.pick()
-        result.cancelAndJoin()
-        route.resume()
-        assertEquals(1, attempts)
-        assertNull(route.destination)
-    }
-
-    @Test fun noRetryAfterHandoff() {
-        for (error in listOf(LostSoundException(), NoTextException(first.name, true, true),
-            UnknownPhoneException(first.name), LaptopException("busy"), LaptopException("model_setup"))) {
+    @Test fun noRetryOnceSpeechStarts() {
+        for (error in listOf(LostSoundException(), NoTextException("Studio", true, true), LaptopException("busy"))) {
             var sends = 0
             val failure = assertThrows(Exception::class.java) {
                 runBlocking {
-                    val take = KeyboardRoute()
-                    take.run {
-                        take.handOff(first)
+                    keyboardRoute(both, { emptyMap() }, { true }, { true }) { _, stop ->
+                        stop()
                         sends++
                         throw error
                     }
                 }
             }
             assertEquals(error.javaClass, failure.javaClass)
-            if (error is LaptopException) assertEquals(error.code, (failure as LaptopException).code)
             assertEquals(1, sends)
+        }
+    }
+
+    @Test fun aRefusalIsNotAnUnreachableComputer() {
+        for (error in listOf(UnknownPhoneException("Studio"), LaptopException("busy"))) {
+            val failure = assertThrows(Exception::class.java) {
+                runBlocking {
+                    keyboardRoute(both, { emptyMap() }, { true }, {
+                        if (it.computer == studio) throw error
+                        true
+                    }) { _, _ -> error("no speech after refusal") }
+                }
+            }
+            assertEquals(error.javaClass, failure.javaClass)
+        }
+    }
+
+    @Test fun noNearbyAnswerIsTrustedAndASecondDialCanFailBeforeSpeech() = runBlocking {
+        val attempts = mutableListOf<String>()
+        val answer = keyboardRoute(both, { mapOf(it.first() to nearby) }, { false }, {
+            assertFalse(vpn in it.address.directAddresses())
+            it.address.directAddresses() == listOf(nearby)
+        }) { path, stop ->
+            attempts += path.computer.name
+            if (path.computer == studio) null else {
+                stop()
+                "Ready"
+            }
+        }
+        assertEquals("Ready", answer)
+        assertEquals(listOf("Studio", "Office"), attempts)
+        val none = keyboardRoute(both, { mapOf(office.id to nearby) }, { true }, { false }) { _, _ ->
+            error("a discovery reply is not readiness")
+        }
+        assertNull(none)
+    }
+
+    @Test(timeout = 5000) fun losingAndCancelledChecksClose() = runBlocking {
+        for (cancel in listOf(false, true)) {
+            val other = CompletableDeferred<Unit>()
+            var closed = false
+            val job = async {
+                keyboardRoute(both, { emptyMap() }, { false }, { path ->
+                    if (path.computer == office) try {
+                        other.complete(Unit)
+                        awaitCancellation()
+                    } finally {
+                        closed = true
+                    }
+                    other.await()
+                    if (cancel) awaitCancellation()
+                    true
+                }) { _, stop ->
+                    stop()
+                    assertTrue("other checks closed before recording", closed)
+                    "Ready"
+                }
+            }
+            other.await()
+            if (cancel) job.cancelAndJoin() else assertEquals("Ready", job.await())
+            assertTrue(closed)
         }
     }
 }

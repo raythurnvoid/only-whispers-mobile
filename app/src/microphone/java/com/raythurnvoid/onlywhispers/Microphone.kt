@@ -30,6 +30,7 @@ internal class Microphone : AutoCloseable {
     override fun close() = record.release()
 
     companion object {
+        const val real = true
         fun isAllowed(context: Context) =
             context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
     }

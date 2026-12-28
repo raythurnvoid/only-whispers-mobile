@@ -25,13 +25,15 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.util.ReflectionHelpers
 import java.time.Duration
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 @GraphicsMode(GraphicsMode.Mode.LEGACY)
 class LibraryScreenTest {
-    private val activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+    private val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+    private val activity = controller.get()
     private val clock = shadowOf(Looper.getMainLooper())
     private val target = PairedLaptop("Studio", "", selected = true)
     private val calls = mutableListOf<String>()
@@ -311,6 +313,43 @@ class LibraryScreenTest {
         assertEquals(activity.getString(R.string.offline), activity.findViewById<TextView>(R.id.notice).text)
         assertEquals(View.VISIBLE, activity.findViewById<View>(R.id.reconnect).visibility)
         assertEquals(0, list.adapter.count)
+    }
+
+    @Test
+    @Config(instrumentedPackages = ["com.raythurnvoid.onlywhispers"], shadows = [TestKey::class])
+    fun resumeAndFileReturnStayOnTheFallbackUntilAFreshOpen() {
+        val pairing = Pairing(activity)
+        for (name in listOf("Studio", "Office")) {
+            val address = computer.iroh.EndpointAddr(computer.iroh.SecretKey.generate().public(), null, listOf("192.0.2.5:42158"))
+            pairing.add(PairedLaptop(name, computer.iroh.EndpointTicket.fromAddr(address).toString()))
+        }
+        val home = ReflectionHelpers.getField<LibraryScreen>(activity, "home")
+        val connect: suspend (List<PairedLaptop>, (PairedLaptop) -> Unit) -> LibraryControl = { candidates, connected ->
+            attempts += candidates
+            connected(candidates.last())
+            session
+        }
+        ReflectionHelpers.setField(home, "connect", connect)
+        tap(R.id.return_home)
+        assertEquals("Office", home.chosen?.label)
+        controller.pause().resume()
+        clock.idle()
+        assertEquals(1, attempts.size)
+        ReflectionHelpers.getField<(String) -> Unit>(home, "pickFile")("sample")
+        val picker = shadowOf(activity).nextStartedActivityForResult
+        controller.pause().stop()
+        assertNull(home.chosen)
+        controller.restart().start()
+        val file = android.content.Intent().setData(android.net.Uri.parse("content://example/file"))
+        shadowOf(activity).receiveResult(picker.intent, android.app.Activity.RESULT_OK, file)
+        controller.resume()
+        clock.idle()
+        assertEquals("file returns to Office only", listOf("Office"), attempts.last().map { it.label })
+        assertFalse("import.start" in calls)
+        controller.pause().stop().restart().start().resume()
+        clock.idle()
+        assertEquals(listOf("Studio", "Office"), attempts.last().map { it.label })
+        home.leave()
     }
 
     @Test fun fallbackRefusalAndRetryNameTheComputerThatAnswered() {

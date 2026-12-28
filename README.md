@@ -1,6 +1,7 @@
 # Only Whispers for Android
 
 Use your phone as a voice keyboard. Your computer turns speech into text.
+If no computer answers, the keyboard checks for Google speech on your phone.
 With a newer desktop app, you can also open recordings, edit transcripts
 and manage Dictionary words from your phone.
 
@@ -37,18 +38,19 @@ For Tailscale, enable it on both devices and connect nearby first.
 ## Dictate your first message
 
 1. In Home, tap the computer name at the top, then **Keyboard setup**.
+   You can also open **Keyboard setup** before pairing.
    On desktop 0.1.80, an update message in Home does not block the keyboard.
 2. Tap **Turn on** to enable Only Whispers in Android's keyboard settings.
    Return to the app and allow microphone access. Skip steps already marked done.
 3. In a notes app, tap a text field. Use Android's keyboard switcher to choose **Only Whispers**.
-   Recording starts when you switch. Wait for **Listening**, speak, then tap **Stop**.
+   Wait for the keyboard to show the destination and **Listening**. Speak, then tap **Stop**.
    The text goes into the field. If prompted, tap the field again.
 
 ## Choose a computer
 
 Tap the computer name in the voice keyboard or Home to set your preference for both.
-While the keyboard is looking for a computer, you can change the choice and keep speaking.
-If audio is already going to a computer, choose **Discard and restart** to speak again on another one.
+The microphone stays off during the check and while you choose before speaking.
+If you are already speaking, keep recording or confirm that you want to discard the take and start again.
 After Stop, let that computer finish.
 
 The keyboard and a fresh Home try your preferred computer first, including its saved
@@ -56,13 +58,25 @@ routes and Tailscale when available. If it cannot connect, the phone tries your 
 paired computers. The screen shows which computer it uses. Your preference stays the same.
 To check one computer on its own, tap its name in the app’s list.
 
+## Google speech in the keyboard
+
+If no computer connects, even before pairing, the keyboard looks for Google's system
+speech services. It prefers on-device speech for the phone's language. Wait for
+**Listening**. Google can finish when you pause. You can also tap **Stop** or **Cancel**.
+
+The regular Google service may send speech online. **Allow Google** lets it start
+automatically now and on future attempts when no computer or on-device model is
+available. Turn it off in **Keyboard setup**. If Google speech is missing or the
+language is unavailable, connect a computer or check Google's speech settings.
+Google results go to the text field only. They never become a recording in Home.
+
 ## Where your data goes
 
 Pair only a phone you trust. Desktop 0.1.83 also gives previously paired phones access
 to transcripts, saved audio and Dictionary words. This includes editing and deleting.
 Remove phones you no longer trust on the computer before upgrading.
 
-Audio goes to the computer shown in the keyboard while you speak.
+For computer dictation, audio goes to the computer shown in the keyboard while you speak.
 The computer sends the text back. Its settings control what it saves and whether it
 sends audio or text to online services.
 Recordings, edits, word changes and files you import stay with the computer shown in Home.

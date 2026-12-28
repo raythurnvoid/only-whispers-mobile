@@ -21,6 +21,7 @@ import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -241,6 +242,12 @@ class MainActivity : Activity() {
         findViewById<View>(R.id.one).visibility = if (isList) View.GONE else View.VISIBLE
         findViewById<View>(R.id.add).show(!keyboardSetup && laptops.isNotEmpty() && localNetworkAllowed())
         findViewById<View>(R.id.keyboard_setup).show(!keyboardSetup)
+        findViewById<CheckBox>(R.id.google_online).apply {
+            show(keyboardSetup && Microphone.real)
+            val settings = getSharedPreferences("keyboard", MODE_PRIVATE)
+            isChecked = settings.getBoolean(GoogleSpeech.ONLINE, false)
+            setOnClickListener { settings.edit().putBoolean(GoogleSpeech.ONLINE, isChecked).apply() }
+        }
         findViewById<View>(R.id.return_home).show(chosen != null && localNetworkAllowed())
         findViewById<View>(R.id.main).show(next != null || chosen != null)
         when {

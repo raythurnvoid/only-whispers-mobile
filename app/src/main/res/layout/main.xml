@@ -73,6 +73,17 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical" />
+
+                <CheckBox
+                    android:id="@+id/google_online"
+                    style="@style/Reading"
+                    android:buttonTint="@color/tab_ink"
+                    android:minHeight="48dp"
+                    android:paddingStart="8dp"
+                    android:paddingEnd="8dp"
+                    android:saveEnabled="false"
+                    android:text="@string/google_option"
+                    android:visibility="gone" />
             </LinearLayout>
 
             <Button

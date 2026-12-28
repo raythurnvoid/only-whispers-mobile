@@ -1,76 +1,400 @@
 package com.raythurnvoid.onlywhispers
 
+import android.Manifest
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.ResolveInfo
+import android.content.pm.ServiceInfo
+import android.os.Bundle
+import android.os.Looper
+import android.speech.RecognitionService
+import android.speech.RecognitionSupport
+import android.speech.SpeechRecognizer
 import android.text.InputType
 import android.view.View
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.TextView
 import computer.iroh.EndpointAddr
 import computer.iroh.EndpointTicket
 import computer.iroh.SecretKey
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.ReceiveChannel
+import org.junit.After
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.annotation.RealObject
+import org.robolectric.shadows.ShadowSpeechRecognizer
 import org.robolectric.util.ReflectionHelpers
+import java.time.Duration
+import javax.crypto.spec.SecretKeySpec
+
+// Exercise the real read, select and save paths with an in-memory test key.
+@Implements(value = Pairing::class, isInAndroidSdk = false)
+class TestKey {
+    @Implementation fun storeKey(): java.security.Key = SecretKeySpec(ByteArray(16), "AES")
+}
+
+@Implements(value = Recorder::class, isInAndroidSdk = false)
+class TestRecorder {
+    @RealObject lateinit var recorder: Recorder
+    private val sound = Channel<ByteArray>(1)
+    @Implementation fun start(scope: CoroutineScope): ReceiveChannel<ByteArray> {
+        starts++
+        ReflectionHelpers.getField<(Float, Float) -> Unit>(recorder, "onSound")(0f, 0f)
+        return sound
+    }
+    @Implementation fun stop() {
+        ReflectionHelpers.setField(recorder, "isStopped", true)
+        sound.close()
+    }
+    companion object { var starts = 0 }
+}
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], instrumentedPackages = ["com.raythurnvoid.onlywhispers"], shadows = [TestKey::class, TestRecorder::class])
 class KeyboardPickerTest {
-    private val keyboard = Robolectric.buildService(DictationKeyboard::class.java).create().get()
+    private val controller = Robolectric.buildService(DictationKeyboard::class.java).create()
+    private val keyboard = controller.get()
+    private val view = keyboard.onCreateInputView()
+    private val clock = shadowOf(Looper.getMainLooper())
+    private val field = EditorInfo().apply { packageName = "notes"; fieldId = 1; inputType = InputType.TYPE_CLASS_TEXT }
+    private val inserts = mutableListOf<String>()
+    private val pairing = Pairing(keyboard)
+    private val state = keyboard.getSharedPreferences("keyboard", Context.MODE_PRIVATE)
+    private val list = view.findViewById<LinearLayout>(R.id.list)
+    private val status get() = view.findViewById<TextView>(R.id.status).text.toString()
+    private val computer get() = view.findViewById<Button>(R.id.computer).text.toString()
+    private val starts get() = TestRecorder.starts
+    private val speech get() = shadowOf(ShadowSpeechRecognizer.getLatestSpeechRecognizer())
+    private val checks = mutableListOf<CompletableDeferred<PairedLaptop?>>()
+    private val discards = mutableListOf<Boolean>()
 
-    private fun computer(name: String, preferred: Boolean): PairedLaptop {
+    private fun pc(name: String): PairedLaptop {
         val address = EndpointAddr(SecretKey.generate().public(), null, listOf("192.0.2.5:42158"))
-        return PairedLaptop(name, EndpointTicket.fromAddr(address).toString(), preferred)
+        return PairedLaptop(name, EndpointTicket.fromAddr(address).toString())
     }
 
-    @Test fun activeComputerAndPreferenceStayDistinctUntilDiscardIsConfirmed() {
-        val studio = computer("Studio", true)
-        val other = computer("Office", false)
-        val route = ReflectionHelpers.getField<KeyboardRoute>(keyboard, "route")
-        ReflectionHelpers.setField(keyboard, "laptops", listOf(other, studio))
-        runBlocking { route.handOff(other) }
-        val view = keyboard.onCreateInputView()
-        val button = view.findViewById<Button>(R.id.computer)
-        val list = view.findViewById<LinearLayout>(R.id.list)
-        fun row(index: Int) = list.getChildAt(index) as Button
-        assertEquals("Using Office", button.text)
-        button.performClick()
-        assertEquals("Office", row(0).text)
-        assertEquals("Studio · Preferred", row(1).text)
-        row(1).performClick()
-        assertEquals("Discard and restart on Studio", row(1).text)
-        assertEquals("Keep recording", row(0).text)
-        row(0).performClick()
-        assertFalse(route.picking)
-        assertEquals(other, route.destination)
-        assertEquals(View.GONE, view.findViewById<View>(R.id.choices).visibility)
-    }
+    private val studio = pc("Studio")
+    private val office = pc("Office")
 
-    @Test fun finishedTextNeedsTheOriginalAppAndANonPasswordField() {
-        val view = keyboard.onCreateInputView()
-        val field = EditorInfo().apply { packageName = "notes"; inputType = InputType.TYPE_CLASS_TEXT }
-        val inserts = mutableListOf<String>()
+    private fun open(paired: Boolean = true) {
+        TestRecorder.starts = 0
+        shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        if (paired) {
+            pairing.add(studio)
+            pairing.add(office)
+        }
         val connection = object : BaseInputConnection(view, true) {
             override fun commitText(text: CharSequence, newCursorPosition: Int): Boolean = inserts.add(text.toString())
         }
-        ReflectionHelpers.setField(keyboard, "app", "notes")
         ReflectionHelpers.setField(keyboard, "mInputEditorInfo", field)
-        fun write() = ReflectionHelpers.callInstanceMethod<Boolean>(keyboard, "write",
-            ReflectionHelpers.ClassParameter.from(String::class.java, "Finished"))
-        assertFalse(write())
         ReflectionHelpers.setField(keyboard, "mStartedInputConnection", connection)
-        field.packageName = "another"
-        assertFalse(write())
-        field.packageName = "notes"
-        field.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-        assertFalse(write())
-        field.inputType = InputType.TYPE_CLASS_TEXT
-        assertTrue(write())
+        val connect: suspend (Context, Pairing, List<PairedLaptop>, () -> Boolean,
+            suspend (PairedLaptop) -> ReceiveChannel<ByteArray>) -> String? = { _, _, laptops, cancelled, start ->
+            val winner = if (laptops.isEmpty()) null else CompletableDeferred<PairedLaptop?>().also(checks::add).await()
+            if (winner == null) null else {
+                val sound = start(winner)
+                try {
+                    for (part in sound) error("fake audio only")
+                    "Finished"
+                } finally {
+                    discards += cancelled()
+                }
+            }
+        }
+        ReflectionHelpers.setField(keyboard, "connect", connect)
+        keyboard.onStartInput(field, false)
+        keyboard.onStartInputView(field, false)
+        clock.idle()
+    }
+
+    private fun tap(id: Int) {
+        val button = view.findViewById<Button>(id)
+        assertEquals(View.VISIBLE, button.visibility)
+        assertTrue(button.isEnabled)
+        button.performClick()
+        clock.idle()
+    }
+
+    private fun row(index: Int) {
+        list.getChildAt(index).performClick()
+        clock.idle()
+    }
+
+    private fun finish(index: Int, winner: PairedLaptop?) {
+        checks[index].complete(winner)
+        clock.idle()
+    }
+
+    private fun waitForButton() = clock.idleFor(Duration.ofMillis(650))
+
+    @Test fun pickSaveAndDismissBeforeAnyRecording() {
+        open()
+        assertEquals("Checking computers…", status)
+        assertEquals(View.GONE, view.findViewById<View>(R.id.wave).visibility)
+        assertEquals(View.INVISIBLE, view.findViewById<View>(R.id.stop).visibility)
+        tap(R.id.computer)
+        finish(0, studio)
+        assertEquals("no mic while picking", 0, starts)
+        row(0)
+        assertEquals("saved the tapped computer", office.id, pairing.laptops().single { it.selected }.id)
+        tap(R.id.computer)
+        tap(R.id.computer)
+        finish(1, studio)
+        assertEquals("old completion cannot start a mic", 0, starts)
+        finish(2, office)
+        assertEquals("Using Office", computer)
+        assertEquals("Listening", status)
+        assertEquals(1, starts)
+        waitForButton()
+        tap(R.id.stop)
+        clock.idleFor(Duration.ofMillis(120))
         assertEquals(listOf("Finished"), inserts)
+    }
+
+    @Test fun fallbackSameChoiceKeepAndDiscard() {
+        open()
+        finish(0, office)
+        assertEquals(studio.id, pairing.laptops().single { it.selected }.id)
+        tap(R.id.computer)
+        row(0)
+        assertEquals(office.id, pairing.laptops().single { it.selected }.id)
+        assertEquals(1, starts)
+        tap(R.id.computer)
+        row(1)
+        row(0)
+        assertEquals("Using Office", computer)
+        tap(R.id.computer)
+        row(1)
+        waitForButton()
+        row(1)
+        assertEquals(listOf(true), discards)
+        assertEquals("no second mic during recheck", 1, starts)
+        finish(1, studio)
+        assertEquals(2, starts)
+        assertEquals("Using Studio", computer)
+        tap(R.id.cancel)
+        assertEquals(listOf(true, true), discards)
+        assertTrue(inserts.isEmpty())
+    }
+
+    @Test fun removedPairCannotBeSelected() {
+        open()
+        tap(R.id.computer)
+        pairing.add(pc("Third"))
+        pairing.remove(studio.id)
+        assertFalse(pairing.laptops().any { it.selected })
+        row(1)
+        assertFalse(pairing.laptops().any { it.selected || it.id == studio.id })
+        assertEquals("Office", (list.getChildAt(0) as Button).text)
+        tap(R.id.cancel)
+        finish(0, studio)
+        assertEquals(0, starts)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun service(local: Boolean, system: Boolean = true) {
+        val name = if (local) ComponentName("com.google.android.as", "com.google.android.apps.miphone.aiai.app.AiAiSpeechRecognitionService")
+        else ComponentName("com.google.android.tts", "com.google.android.apps.speech.tts.googletts.service.GoogleTTSRecognitionService")
+        val pm = shadowOf(keyboard.packageManager)
+        val intent = Intent(RecognitionService.SERVICE_INTERFACE)
+        val info = ServiceInfo().apply {
+            packageName = name.packageName
+            this.name = name.className
+            exported = true
+            applicationInfo = ApplicationInfo().apply {
+                packageName = name.packageName
+                flags = ApplicationInfo.FLAG_INSTALLED
+                if (system) flags = flags or ApplicationInfo.FLAG_SYSTEM
+            }
+        }
+        pm.addResolveInfoForIntentNoDefaults(intent, ResolveInfo().apply { serviceInfo = info })
+        val actual = keyboard.packageManager.queryIntentServices(intent, 0).single { it.serviceInfo.name == name.className }
+        assertEquals(system, actual.serviceInfo.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM != 0)
+        if (local) ShadowSpeechRecognizer.setIsOnDeviceRecognitionAvailable(true)
+    }
+
+    private fun supported(local: Boolean, language: String = "en-US") {
+        val result = RecognitionSupport.Builder()
+        if (local) result.addInstalledOnDeviceLanguage(language) else result.addOnlineLanguage(language)
+        speech.triggerSupportResult(result.build())
+        clock.idle()
+    }
+
+    private fun result(service: ShadowSpeechRecognizer) {
+        service.triggerOnResults(Bundle().apply { putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION, arrayListOf("One result")) })
+    }
+
+    @Test fun allOfflineUsesInstalledGoogleAndOnlyOneFinalText() {
+        service(true)
+        open()
+        assertNull(ShadowSpeechRecognizer.getLatestSpeechRecognizer())
+        finish(0, null)
+        assertEquals("Checking Google speech…", status)
+        assertNull(speech.lastRecognizerIntent)
+        supported(true)
+        assertNotNull(speech.lastRecognizerIntent)
+        assertEquals("Google on device", computer)
+        assertEquals("Starting…", status)
+        speech.triggerOnReadyForSpeech(Bundle())
+        assertEquals("Listening", status)
+        waitForButton()
+        tap(R.id.stop)
+        assertEquals("Writing…", status)
+        result(speech)
+        result(speech)
+        clock.idle()
+        assertEquals(listOf("One result"), inserts)
+        assertTrue(speech.isDestroyed)
+        assertEquals(0, starts)
+    }
+
+    @Test fun noPairsRequiresOnlineOptInOnceAndCanTurnItOff() {
+        service(true)
+        service(false)
+        open(false)
+        val device = speech
+        supported(true, "it-IT")
+        assertTrue(device.isDestroyed)
+        supported(false)
+        assertNull("no regular speech before consent", speech.lastRecognizerIntent)
+        assertEquals("Use Google automatically?", status)
+        waitForButton()
+        tap(R.id.stop)
+        assertNotNull(speech.lastRecognizerIntent)
+        assertTrue(state.getBoolean(GoogleSpeech.ONLINE, false))
+        speech.triggerOnError(SpeechRecognizer.ERROR_AUDIO)
+        clock.idle()
+        assertEquals("The microphone did not work", status)
+        waitForButton()
+        tap(R.id.stop)
+        supported(true, "it-IT")
+        supported(false)
+        assertNotNull("automatic after opt-in", speech.lastRecognizerIntent)
+        tap(R.id.cancel)
+        val main = Robolectric.buildActivity(MainActivity::class.java).setup()
+        main.get().findViewById<View>(R.id.keyboard_setup).performClick()
+        val option = main.get().findViewById<android.widget.CheckBox>(R.id.google_online)
+        assertEquals(View.VISIBLE, option.visibility)
+        assertTrue(option.isChecked)
+        option.performClick()
+        assertFalse(state.getBoolean(GoogleSpeech.ONLINE, true))
+        main.pause().stop().destroy()
+    }
+
+    @Test fun unrelatedProviderCannotStart() {
+        service(false, system = false)
+        open(false)
+        assertNull(ShadowSpeechRecognizer.getLatestSpeechRecognizer())
+        assertEquals("Google speech unavailable", status)
+    }
+
+    @Test fun unsupportedLanguageNeverStarts() {
+        service(true)
+        open(false)
+        supported(true, "it-IT")
+        assertNull(speech.lastRecognizerIntent)
+        assertEquals("Language unavailable", status)
+    }
+
+    @Test fun changingEditorDiscardsLateGoogleReply() {
+        service(true)
+        open(false)
+        supported(true)
+        field.fieldId = 2
+        keyboard.onStartInput(field, false)
+        result(speech)
+        clock.idle()
+        assertTrue("a different field cannot receive the result", inserts.isEmpty())
+        assertTrue(speech.isDestroyed)
+    }
+
+    @Test fun pickerInterruptsGoogleSupportAndCancelsLateAnswers() {
+        service(true)
+        open()
+        finish(0, null)
+        val old = speech
+        tap(R.id.computer)
+        assertTrue(old.isDestroyed)
+        old.triggerSupportResult(RecognitionSupport.Builder().addInstalledOnDeviceLanguage("en-US").build())
+        clock.idle()
+        assertNull(old.lastRecognizerIntent)
+        assertEquals(0, starts)
+        row(1)
+        finish(1, studio)
+        assertEquals(1, starts)
+        assertEquals("Using Studio", computer)
+        tap(R.id.cancel)
+    }
+
+    @Test fun cancelConsentGrantsNothing() {
+        service(false)
+        open(false)
+        supported(false)
+        tap(R.id.cancel)
+        assertNull(speech.lastRecognizerIntent)
+        assertTrue(speech.isDestroyed)
+        assertFalse(state.getBoolean(GoogleSpeech.ONLINE, false))
+    }
+
+    @Test fun naturalEndAndLateRepliesStayInTheOriginalApp() {
+        service(true)
+        open(false)
+        supported(true)
+        speech.triggerOnReadyForSpeech(Bundle())
+        speech.triggerOnEndOfSpeech()
+        assertEquals("Writing…", status)
+        field.packageName = "another"
+        keyboard.onStartInput(field, false)
+        result(speech)
+        clock.idle()
+        assertTrue(speech.isDestroyed)
+        assertTrue(inserts.isEmpty())
+    }
+
+    @Test fun waitingGoogleTextHasNoHomeClaim() {
+        service(true)
+        open(false)
+        supported(true)
+        val fieldConnection = keyboard.currentInputConnection
+        ReflectionHelpers.setField(keyboard, "mStartedInputConnection", null)
+        result(speech)
+        clock.idle()
+        assertEquals("Your text is ready", status)
+        assertFalse("Home" in view.findViewById<TextView>(R.id.more).text)
+        assertTrue(inserts.isEmpty())
+        ReflectionHelpers.setField(keyboard, "mStartedInputConnection", fieldConnection)
+        keyboard.onStartInputView(field, false)
+        keyboard.onStartInputView(field, false)
+        assertEquals(listOf("One result"), inserts)
+    }
+
+    @Test fun passwordDuringProbeAndLateCompletionCannotStart() {
+        open()
+        field.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        keyboard.onStartInput(field, false)
+        finish(0, studio)
+        assertEquals("Not in password fields", status)
+        assertEquals(0, starts)
+    }
+
+    @After fun close() {
+        controller.destroy()
+        clock.idle()
     }
 }

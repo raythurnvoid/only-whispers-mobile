@@ -3,6 +3,7 @@ package com.raythurnvoid.onlywhispers
 import android.os.SystemClock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
@@ -42,6 +43,7 @@ object LaptopFinder {
                 socket.broadcast = true
                 val networks = localNetworks()
                 repeat(TRIES) {
+                    ensureActive()
                     // Only mobile data, or the user did not allow the local network.
                     if (ids.count { ask(socket, "only-whispers/find/1 $it", networks) } == 0) return@withContext found
                     val end = SystemClock.elapsedRealtime() + TRY_MS

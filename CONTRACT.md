@@ -9,7 +9,7 @@ For the builder of the laptop part in Only Whispers. Both sides use iroh-ffi 2.0
 | Home: the laptop uses the hotspot of the phone | direct | not used |
 | Office Wi-Fi or Ethernet and phone on mobile data | Tailscale on both devices | no app relay |
 
-Pair nearby once. Try each computer's nearby and saved routes before moving to another computer. A lost answer never triggers a second action.
+Pair nearby once. Prefer the selected computer over its alternatives. A lost answer never triggers a second action.
 
 The app relay setting stays empty. Tailscale handles its own connections. On Windows, the final encrypted pairing reply, library hello and successful keyboard reply may include `tailscale`, a numeric IPv4 address and the receiver port. Keep it with the same encrypted ticket. An older peer can omit or ignore this field. Do not put it in a search, QR code or log. Connect nearby again after a change of address or port.
 
@@ -58,9 +58,15 @@ Never use n0's relays or n0's address service: use `presetMinimal`, and only the
 
 The keyboard and a fresh Home try the selected computer first, then the others in saved order. An explicit choice in either place sets the preference and puts that computer first. Adding a laptop puts it at the front of the list without replacing an existing preference. Automatic fallback changes neither.
 
-The keyboard starts recording immediately. Opening the list during a search cancels the search and keeps the unsent sound in memory. A choice or dismissal starts a fresh search. After a stream starts, switching computers requires discarding the take and speaking again. Stop ends capture even during a search. Never resend sound after handoff.
+**Keyboard.** Search before opening the microphone. A nearby answer is an address hint. Try the preferred nearby answer first. Otherwise check the computers concurrently on one phone endpoint. Try a nearby hint separately, then give iroh the saved direct addresses and any eligible VPN address in one dial. The saved dial has 3 seconds, or 8 seconds with VPN or relay. Two silent computers with eligible VPN routes share this wait after discovery. A stale nearby hint can add a separate 3-second attempt.
 
-The phone starts at the tap on the microphone, while the user speaks:
+Each probe sends only `libraryInfo` on the dictation protocol. A v1 reply or an old desktop's explicit `failed` reply confirms a paired receiver, without testing the speech model. Refusal and busy are errors. Close the probe. Each connection allows only one stream. Open a new connection for the winner on the same endpoint. Only start recording after opening the stream and writing its header. A lost connection before recording can move to another checked computer. Never resend sound or repeat a submitted take.
+
+Opening the list before recording cancels the check. Choosing or closing it checks again. During recording, changing the destination requires confirming discard and speaking again. Stop ends capture and closes the choice.
+
+If no paired receiver answers, the keyboard checks Google's speech service for the phone language. A supported Google on-device service owns its microphone. Using regular Google speech requires opt-in because it may send audio online. Remember that choice until disabled in Keyboard setup. No speech or result from Google goes to a computer or Home.
+
+**Home and single-computer operations.** These use separate route attempts.
 
 | Step | What the phone does | Longest time |
 |---|---|---|
@@ -69,9 +75,9 @@ The phone starts at the tap on the microphone, while the user speaks:
 | 3. Saved | Try its saved addresses and any configured relay. | 8 s with a relay, 3 s without |
 | 4. Tailscale | Try its eligible saved VPN address with the same laptop key and no app relay. | 8 s |
 
-Repeat steps 2 to 4 for the next computer. If discovery ended early and missed it, search again for the remaining computers. Skip unavailable routes. With a silent first computer, saved direct and eligible VPN, the nearby second computer gets its turn after up to 1 + 3 + 8 seconds of network waits. Speaking overlaps this time. Stop does not restart the search.
+Repeat steps 2 to 4 for the next computer on a fresh Home open. If discovery ended early and missed it, search again for the remaining computers. Skip unavailable routes. With a silent first computer, saved direct and eligible VPN, the nearby second computer gets its turn after up to 1 + 3 + 8 seconds of network waits.
 
-**No laptop answers at the start.** The phone shows this text and stops recording, also when the user still speaks:
+**No laptop answers the explicit connection test.** The phone shows:
 
 > No answer. Open Only Whispers on your computer and check the connection.
 
@@ -83,8 +89,8 @@ It does not show this after a refusal, a Cancel or a lost connection. It also do
 
 | Case without a VPN route | Search and connection waits |
 |---|---|
-| Laptop asleep or off, or Only Whispers closed, no relay (first version) | 4 s. With two laptops 7 s |
-| The same with a relay | 9 s. With two laptops 17 s |
+| Laptop asleep or off, or Only Whispers closed, no relay | 4 s for one connection search |
+| The same with a relay | 9 s for one connection search |
 | One laptop answers the search, but not the connection, no relay | 6 to 7 s |
 
 When the connection is lost later, the phone shows other texts, see "Cancel and lost connections". Call `endpoint.close()` when Only Whispers closes. Then the phone sees it at once, not after 30 to 35 s.

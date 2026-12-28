@@ -28,6 +28,7 @@ internal class Microphone : AutoCloseable {
     }
 
     companion object {
+        const val real = false
         fun isAllowed(context: Context) = true
     }
 }

@@ -60,7 +60,7 @@ internal class PhoneRecording(
                     }
                 }
                 val sound = recorder.start(this)
-                val result = laptop.sendSound(sound, take = id) {
+                val result = laptop.sendSound({ sound }, take = id) {
                     stopped = true
                     timer.cancel()
                     wave.isWriting = true
