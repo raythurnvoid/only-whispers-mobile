@@ -24,8 +24,11 @@ import computer.iroh.EndpointTicket
 import computer.iroh.SecretKey
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
+import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Test
@@ -238,6 +241,56 @@ class KeyboardPickerTest {
         tap(R.id.computer)
         tap(R.id.stop)
         assertEquals(listOf("Finished"), inserts)
+    }
+
+    @Test fun reconnectDuringLongSpeechAllowsConfirmedRestart() {
+        open()
+        val checked = mutableListOf<String>()
+        var online = false
+        checksForMenu {
+            checked += it.name
+            if (it.id == office.id && !online) null else KeyboardPath(it, it.address, 500)
+        }
+        val take = MainScope().launch {
+            ReadyService.current!!.route(pairing.laptops()) { route, start ->
+                start()
+                checks[0].complete(route.computer)
+                awaitCancellation()
+            }
+        }
+        try {
+            clock.idleFor(Duration.ofSeconds(46))
+            assertEquals("no periodic check during speech", 2, checked.size)
+            online = true
+            tap(R.id.computer)
+            assertEquals("refresh only the alternative", listOf("Office"), checked.drop(2))
+            assertTrue("the live computer still shows ready", list.adapter.isEnabled(0))
+            assertTrue(list.adapter.isEnabled(1))
+            row(1)
+            waitForButton()
+            row(1)
+            assertEquals(listOf(true), discards)
+            take.cancel()
+            finish(1, office)
+            assertEquals("Using Office", computer)
+            tap(R.id.cancel)
+        } finally {
+            take.cancel()
+        }
+    }
+
+    @Test fun unavailableChecksDoNotLeaveThePickerWaiting() {
+        open()
+        host.get().setContentView(view)
+        clock.idle()
+        finish(0, studio)
+        tap(R.id.computer)
+        assertEquals(2, list.count)
+        for (index in 0..1) {
+            assertTrue("no background service", list.getItemAtPosition(index).toString().endsWith(" · Unavailable"))
+            assertFalse(list.adapter.isEnabled(index))
+        }
+        tap(R.id.cancel)
     }
 
     @Test fun removedPairCannotBeSelected() {

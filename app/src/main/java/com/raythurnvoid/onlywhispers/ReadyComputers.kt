@@ -8,6 +8,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
@@ -28,7 +30,8 @@ internal class ReadyComputers(private var paired: List<PairedLaptop>, private va
     }
 
     private val answers = MutableStateFlow<Map<String, Answer>?>(emptyMap())
-    private val speaking = MutableStateFlow(false)
+    private val speaking = MutableStateFlow<String?>(null)
+    val picking = MutableStateFlow(false)
     private val users = MutableStateFlow(0)
 
     fun invalidate() {
@@ -40,10 +43,10 @@ internal class ReadyComputers(private var paired: List<PairedLaptop>, private va
         paired.any { old.copy(name = it.name, nickname = it.nickname, selected = it.selected, keyboard = it.keyboard) == it }
     }
 
-    fun changed(list: List<PairedLaptop>) {
-        if (paired == list) return
+    fun changed(list: List<PairedLaptop>, manual: Boolean = false) {
+        if (!manual && paired == list) return
         val current = list.find { it.keyboard }
-        if (current?.id != paired.find { it.keyboard }?.id) {
+        if (manual || current?.id != paired.find { it.keyboard }?.id) {
             selection++
             // A new choice in Home deserves a fresh check, not an earlier failure.
             if (current != null && state(current.id) != State.READY) answers.value = answers.value?.minus(current.id)
@@ -58,6 +61,7 @@ internal class ReadyComputers(private var paired: List<PairedLaptop>, private va
         .sortedWith(compareBy({ it.state }, { !it.laptop.keyboard }, { it.laptop.label }))
 
     fun state(id: String): State {
+        if (speaking.value == id) return State.READY
         val result = answers.value?.get(id)?.takeIf { it.fresh } ?: return State.CHECKING
         return when {
             result.path != null -> State.READY
@@ -91,10 +95,12 @@ internal class ReadyComputers(private var paired: List<PairedLaptop>, private va
 
     suspend fun refresh(check: suspend (PairedLaptop) -> KeyboardPath?) {
         try {
-            speaking.collectLatest { busy ->
-                if (!busy) coroutineScope {
+            // While recording, check other computers only when the list is open.
+            val checks = speaking.combine(picking) { id, open -> id to (id != null && open) }
+            checks.distinctUntilChanged().collectLatest { (live, open) ->
+                if (live == null || open) coroutineScope {
                     showStatus()
-                    for (pc in laptops) launch {
+                    for (pc in laptops) if (pc.id != live) launch {
                         while (isActive) {
                             val previous = answers.value?.get(pc.id)
                             if (previous != null) {
@@ -129,14 +135,19 @@ internal class ReadyComputers(private var paired: List<PairedLaptop>, private va
         paired: List<PairedLaptop>,
         use: suspend (KeyboardPath, suspend () -> Unit) -> String?,
     ): String? {
-        val ids = paired.sortedByDescending { it.keyboard }.map { it.id }.toMutableList()
+        val ids = paired.map { it.id }.toMutableSet()
         val deadline = SystemClock.elapsedRealtime() + Laptop.DIRECT_MS
         while (ids.isNotEmpty()) {
             // A pending check must not hold up an already verified alternative.
             val results = withTimeoutOrNull(deadline - SystemClock.elapsedRealtime()) {
                 answers.map { map ->
                     if (map == null) throw NoAnswerException()
-                    ids.map { id -> map[id]?.takeIf { it.fresh } }
+                    // Retry in the same reply order as replacement(), even after a slow dial.
+                    val order = linkedSetOf<String>()
+                    paired.firstOrNull { it.keyboard }?.let { order += it.id }
+                    order += map.keys
+                    order += ids
+                    order.filter { it in ids }.map { id -> map[id]?.takeIf { it.fresh } }
                 }.first { list -> null !in list || list.any { it?.path != null } || list.first()?.error != null }
             } ?: run {
                 // A slow computer must not turn another computer's refusal into Google speech.
@@ -157,11 +168,16 @@ internal class ReadyComputers(private var paired: List<PairedLaptop>, private va
             try {
                 use(dial) {
                     if (answers.value == null) throw NoAnswerException()
-                    speaking.value = true
+                    speaking.value = path.computer.id
                 }?.let { return it }
-                if (answers.value?.get(path.computer.id) === first) update(path.computer.id, Answer(null))
+                // A short dial is not a full check. Recheck before changing the saved choice.
+                val latest = answers.value
+                if (latest?.get(path.computer.id) === first) {
+                    answers.value = latest - path.computer.id
+                    showStatus()
+                }
             } finally {
-                speaking.value = false
+                speaking.value = null
                 users.value--
             }
         }

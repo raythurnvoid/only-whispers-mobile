@@ -109,8 +109,12 @@ class Pairing(context: Context) {
     fun select(id: String, automatic: Boolean = false): Boolean = synchronized(saved) {
         val list = laptops()
         if (list.none { it.id == id }) return false
-        if (automatic) save(list.map { it.copy(keyboard = it.id == id) })
-        else save(list.map { it.copy(selected = it.id == id, keyboard = it.id == id) }.sortedByDescending { it.selected })
+        if (automatic) return save(list.map { it.copy(keyboard = it.id == id) })
+        val chosen = list.map { it.copy(selected = it.id == id, keyboard = it.id == id) }.sortedByDescending { it.selected }
+        if (!save(chosen)) return false
+        // Selecting the same computer again also supersedes earlier checks.
+        ReadyService.current?.changed(chosen, manual = true)
+        true
     }
 
     fun rename(id: String, nickname: String): Boolean = synchronized(saved) {

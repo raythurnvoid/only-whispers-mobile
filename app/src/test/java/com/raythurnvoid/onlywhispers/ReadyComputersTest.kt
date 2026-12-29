@@ -98,6 +98,7 @@ class ReadyComputersTest {
                 } else "ok"
             }
             assertEquals("ok", text)
+            assertEquals("verify a missed dial before marking it offline", ReadyComputers.State.CHECKING, ready.state(office.id))
             try {
                 ready.route(switched) { route, start ->
                     start()
@@ -157,6 +158,35 @@ class ReadyComputersTest {
         scope.launch { ready.route(paired) { route, _ -> time = route.timeout; "ok" } }
         clock.idle()
         assertEquals("no faster computer to reserve time for", Laptop.DIRECT_MS, time)
+    }
+
+    @Test fun shortDialUsesFirstReplyButOnlyFullCheckChangesCurrent() {
+        val third = pc("Attic", false)
+        val saved = listOf(studio, third, office)
+        val computers = ReadyComputers(saved) {}
+        val full = CompletableDeferred<KeyboardPath?>()
+        var studioChecks = 0
+        scope.launch {
+            computers.refresh {
+                if (it == third) delay(50)
+                if (it == studio && studioChecks++ > 0) full.await() else path(it)
+            }
+        }
+        clock.idleFor(Duration.ofMillis(50))
+        val tried = mutableListOf<String>()
+        scope.launch {
+            computers.route(saved) { route, _ ->
+                tried += route.computer.name
+                if (route.computer == studio) { delay(route.timeout); null } else "ok"
+            }
+        }
+        clock.idleFor(Duration.ofSeconds(1))
+        assertEquals("retry the first verified alternative", listOf("Studio", "Office"), tried)
+        assertNull("a short dial alone cannot replace Studio", computers.replacement())
+        assertEquals("start a full check", 2, studioChecks)
+        full.complete(null)
+        clock.idle()
+        assertEquals("save the same verified alternative", office.id, computers.replacement())
     }
 
     @Test fun longSpeechExpiresAnswersBeforeChecksResume() {
@@ -360,5 +390,43 @@ class ReadyComputersTest {
         clock.idle()
         assertEquals("discard the old check and verify again", ReadyComputers.State.READY, ready.state(office.id))
         assertNull(ready.replacement())
+    }
+
+    @Test fun selectingTheSameComputerAgainRechecksItsOldFailure() {
+        val owner = Robolectric.buildService(ReadyService::class.java).create()
+        val service = owner.get()
+        val pairing = Pairing(service)
+        pairing.add(studio)
+        pairing.add(office)
+        val other = CompletableDeferred<KeyboardPath?>()
+        val stale = CompletableDeferred<KeyboardPath?>()
+        var checks = 0
+        val prepare: suspend (Context, ReadyComputers) -> Unit = { _, computers ->
+            computers.refresh { pc ->
+                if (pc.id == office.id) other.await()
+                else when (++checks) {
+                    1 -> null
+                    2 -> stale.await()
+                    else -> path(pc)
+                }
+            }
+        }
+        ReflectionHelpers.setField(service, "prepare", prepare)
+        service.onStartCommand(Intent(), 0, 1)
+        try {
+            clock.idle()
+            pairing.select(studio.id)
+            clock.idle()
+            assertEquals("retry the same computer now", 2, checks)
+            pairing.select(studio.id)
+            other.complete(path(office))
+            stale.complete(null)
+            clock.idle()
+            assertEquals("ignore a check older than the last tap", studio.id, pairing.laptops().single { it.keyboard }.id)
+            assertEquals(ReadyComputers.State.READY, ReadyService.current!!.state(studio.id))
+        } finally {
+            owner.destroy()
+            clock.idle()
+        }
     }
 }

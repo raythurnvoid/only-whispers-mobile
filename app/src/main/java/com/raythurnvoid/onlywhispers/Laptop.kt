@@ -391,16 +391,18 @@ class Laptop private constructor(
                     laptop.close(cancelled = cancelled() || !started)
                 }
             }
-            if (ReadyService.start(context)) {
+            val saved = if (ReadyService.start(context)) {
                 withTimeoutOrNull(DIRECT_MS) { ReadyService.status.first { it != 0 } }
-            }
-            val ready = ReadyService.computers(laptops)
-            if (ready != null) return ready.route(laptops) { path, stop -> ready.endpoint.speak(path, stop) }
+                pairing.laptops()
+            } else laptops
+            val ready = ReadyService.computers(saved)
+            if (ready != null) return ready.route(saved) { path, stop -> ready.endpoint.speak(path, stop) }
             if (ReadyService.status.value == R.string.ready_offline) return null
             if (ReadyService.status.value == R.string.ready_paused) throw NoAnswerException()
-            val endpoint = keyboardEndpoint(context, pairing, laptops)
+            if (saved.isEmpty()) return null
+            val endpoint = keyboardEndpoint(context, pairing, saved)
             try {
-                return keyboardRoute(laptops, LaptopFinder::find, { Tailscale.available(context, it) },
+                return keyboardRoute(saved, LaptopFinder::find, { Tailscale.available(context, it) },
                     { endpoint.probe(it) }) { path, stop -> endpoint.speak(path, stop) }
             } finally {
                 shutdown(endpoint)

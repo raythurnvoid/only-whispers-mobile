@@ -31,6 +31,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import java.io.FileDescriptor
 import java.io.PrintWriter
@@ -321,9 +322,12 @@ class DictationKeyboard : InputMethodService() {
         val paused = step != Step.LISTENING && step != Step.PROBLEM
         if (paused) work?.cancel()
         val popup = ListPopupWindow(this).apply {
-            anchorView = computer
+            // Put the list above the panel so Cancel stays within reach.
+            val panel = computer.parent as View
+            anchorView = panel
             inputMethodMode = PopupWindow.INPUT_METHOD_NOT_NEEDED
-            width = minOf(computer.rootView.width, (320 * resources.displayMetrics.density).toInt())
+            width = minOf(panel.width, (320 * resources.displayMetrics.density).toInt())
+            horizontalOffset = (panel.width - width) / 2
         }
         picker = popup
         showComputer()
@@ -346,14 +350,20 @@ class DictationKeyboard : InputMethodService() {
                 popup.show()
             } else choose(pc, restart = false)
         }
+        val ready = ReadyService.current
+        ready?.picking?.value = true
         val updates = scope.launch {
-            ReadyService.choices.collect { choices ->
-                confirm = null
-                val rows = choices.ifEmpty {
-                    val state = if (ReadyService.status.value == R.string.ready_offline) ReadyComputers.State.DISCONNECTED
-                        else ReadyComputers.State.CHECKING
+            ReadyService.choices.combine(ReadyService.status) { choices, status ->
+                choices.ifEmpty {
+                    val state = when (status) {
+                        R.string.ready_offline -> ReadyComputers.State.DISCONNECTED
+                        R.string.checking -> ReadyComputers.State.CHECKING
+                        else -> ReadyComputers.State.REFUSED
+                    }
                     pairing.laptops().map { ComputerChoice(it, state) }
                 }
+            }.collect { rows ->
+                confirm = null
                 if (rows.isEmpty()) return@collect popup.dismiss()
                 val labels = rows.map { (pc, state) ->
                     when (state) {
@@ -377,6 +387,7 @@ class DictationKeyboard : InputMethodService() {
             }
         }
         popup.setOnDismissListener {
+            ready?.picking?.value = false
             updates.cancel()
             if (picker === popup) {
                 picker = null
