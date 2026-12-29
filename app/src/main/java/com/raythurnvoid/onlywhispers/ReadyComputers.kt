@@ -133,10 +133,10 @@ internal class ReadyComputers(private var paired: List<PairedLaptop>, private va
 
     suspend fun route(
         paired: List<PairedLaptop>,
+        deadline: Long = SystemClock.elapsedRealtime() + Laptop.DIRECT_MS,
         use: suspend (KeyboardPath, suspend () -> Unit) -> String?,
     ): String? {
         val ids = paired.map { it.id }.toMutableSet()
-        val deadline = SystemClock.elapsedRealtime() + Laptop.DIRECT_MS
         while (ids.isNotEmpty()) {
             // A pending check must not hold up an already verified alternative.
             val results = withTimeoutOrNull(deadline - SystemClock.elapsedRealtime()) {

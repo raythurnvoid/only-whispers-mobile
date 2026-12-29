@@ -9,6 +9,7 @@ import android.content.pm.ResolveInfo
 import android.content.pm.ServiceInfo
 import android.os.Bundle
 import android.os.Looper
+import android.os.SystemClock
 import android.speech.RecognitionService
 import android.speech.RecognitionSupport
 import android.speech.SpeechRecognizer
@@ -25,7 +26,9 @@ import computer.iroh.SecretKey
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.launch
@@ -277,6 +280,56 @@ class KeyboardPickerTest {
         } finally {
             take.cancel()
         }
+    }
+
+    private val routing = MainScope()
+    private fun coldTap() = routing.async {
+        Laptop.keyboard(keyboard, pairing, listOf(studio), { false }) { error("no mic without a probe") }
+    }
+
+    @Test fun coldStartFailureWakesTheTapImmediately() {
+        pairing.add(studio)
+        val tap = coldTap()
+        clock.idle()
+        assertFalse(tap.isCompleted)
+        // Removing the pair stops the direct path before it opens a real endpoint.
+        pairing.remove(studio.id)
+        val checks = shadowOf(service.get())
+        checks.setThrowInStartForeground(SecurityException())
+        service.get().onStartCommand(Intent(), 0, 1)
+        clock.idle()
+        assertTrue(checks.isStoppedBySelf)
+        assertTrue("release the tap as soon as foreground start fails", tap.isCompleted && !tap.isCancelled)
+    }
+
+    @Test fun coldStartIgnoresTheLastFailure() {
+        ReadyService.status.value = R.string.ready_failed
+        val tap = coldTap()
+        clock.idle()
+        assertFalse("wait for this start, not the last failure", tap.isCompleted)
+    }
+
+    @Test fun coldStartAndPendingProbeShareOneDeadline() {
+        pairing.add(studio)
+        val deadline = SystemClock.elapsedRealtime() + Laptop.DIRECT_MS
+        val tap = coldTap()
+        clock.idleFor(Duration.ofSeconds(2))
+        checksForMenu { awaitCancellation() }
+        val remaining = deadline - SystemClock.elapsedRealtime()
+        clock.idleFor(Duration.ofMillis(remaining - 1))
+        assertEquals(deadline - 1, SystemClock.elapsedRealtime())
+        assertFalse("use the remaining time for a reply", tap.isCompleted)
+        clock.idleFor(Duration.ofMillis(1))
+        assertEquals(deadline, SystemClock.elapsedRealtime())
+        assertTrue("startup and pending checks share three seconds", tap.isCompleted && !tap.isCancelled)
+    }
+
+    @Test fun coldStartWithoutAReplyDoesNotSkipTheProbe() {
+        pairing.add(studio)
+        var failure: Throwable? = null
+        coldTap().invokeOnCompletion { failure = it }
+        clock.idleFor(Duration.ofMillis(Laptop.DIRECT_MS))
+        assertTrue("no second check or speech before startup replies", failure is NoAnswerException)
     }
 
     @Test fun unavailableChecksDoNotLeaveThePickerWaiting() {
@@ -619,6 +672,7 @@ class KeyboardPickerTest {
     }
 
     @After fun close() {
+        routing.cancel()
         controller.destroy()
         service.destroy()
         host.pause().stop().destroy()

@@ -88,6 +88,7 @@ class ReadyService : Service() {
     }
 
     private fun failed() {
+        status.value = R.string.ready_failed
         Toast.makeText(this, R.string.ready_failed, Toast.LENGTH_LONG).show()
         stopSelf()
     }
@@ -159,6 +160,7 @@ class ReadyService : Service() {
 
         fun start(context: Context): Boolean {
             if (running != null || !Microphone.real || !context.localNetworkAllowed()) return false
+            status.value = 0
             return try {
                 context.startForegroundService(Intent(context, ReadyService::class.java))
                 true

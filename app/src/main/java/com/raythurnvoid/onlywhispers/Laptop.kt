@@ -2,6 +2,7 @@ package com.raythurnvoid.onlywhispers
 
 import android.content.Context
 import android.os.Build
+import android.os.SystemClock
 import computer.iroh.Connection
 import computer.iroh.Endpoint
 import computer.iroh.EndpointAddr
@@ -391,12 +392,16 @@ class Laptop private constructor(
                     laptop.close(cancelled = cancelled() || !started)
                 }
             }
+            val deadline = SystemClock.elapsedRealtime() + DIRECT_MS
             val saved = if (ReadyService.start(context)) {
-                withTimeoutOrNull(DIRECT_MS) { ReadyService.status.first { it != 0 } }
+                // A failed start allows a direct check. A pending start may still open the same connection.
+                withTimeoutOrNull(deadline - SystemClock.elapsedRealtime()) {
+                    ReadyService.status.first { it != 0 }
+                } ?: throw NoAnswerException()
                 pairing.laptops()
             } else laptops
             val ready = ReadyService.computers(saved)
-            if (ready != null) return ready.route(saved) { path, stop -> ready.endpoint.speak(path, stop) }
+            if (ready != null) return ready.route(saved, deadline) { path, stop -> ready.endpoint.speak(path, stop) }
             if (ReadyService.status.value == R.string.ready_offline) return null
             if (ReadyService.status.value == R.string.ready_paused) throw NoAnswerException()
             if (saved.isEmpty()) return null
