@@ -16,7 +16,7 @@ internal suspend fun <T> keyboardRoute(
     probe: suspend (KeyboardPath) -> Boolean,
     use: suspend (KeyboardPath, suspend () -> Unit) -> T?,
 ): T? = supervisorScope {
-    val ordered = laptops.sortedByDescending { it.selected }
+    val ordered = laptops.sortedByDescending { it.keyboard }
     val ids = ordered.map { it.id }
     val found = find(ids)
 

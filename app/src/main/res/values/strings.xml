@@ -8,9 +8,10 @@
     <string name="say_again">Say it again</string>
     <string name="starting">Starting…</string>
     <string name="listening">Listening</string>
-    <string name="checking">Checking computers…</string>
-    <string name="ready_option">Keep computers ready\n%1$s</string>
-    <string name="ready_hint">Check in the background while unlocked. Uses more battery. Allow notifications for a Stop button.</string>
+    <string name="checking">Checking…</string>
+    <string name="keyboard_info">Checks computers while unlocked. Uses more battery. With no computer, Google tries speech on your phone first. %1$s%2$s</string>
+    <string name="google_granted">You allowed Google to send speech online if needed.</string>
+    <string name="google_ask">We ask before Google can send speech online.</string>
     <string name="ready_title">Voice keyboard checks</string>
     <string name="ready_notice">Checks paired computers while unlocked. No microphone use.</string>
     <string name="computer_ready">Computer ready. Wait for Listening to speak.</string>
@@ -23,9 +24,8 @@
     <string name="google_regular">Google speech</string>
     <string name="google_online_note">May send speech online</string>
     <string name="google_prompt">Use Google automatically?</string>
-    <string name="google_explain">When no computer answers, Google may send your speech online. Turn this off in Keyboard setup.</string>
+    <string name="google_explain">When local speech is unavailable, Google may send speech online now and next time.</string>
     <string name="google_allow">Allow Google</string>
-    <string name="google_option">Allow Google to send speech online when no computer answers</string>
     <string name="google_missing">Google speech unavailable.\nEnable Google speech or open Only Whispers on your computer.</string>
     <string name="google_language">Language unavailable.\nCheck your Google speech languages or connect a computer.</string>
     <string name="google_failed">Google speech failed.\nCheck your connection and try again.</string>
@@ -33,7 +33,10 @@
     <string name="google_ready">Your text is ready.\nTap the text field to put it there.</string>
     <string name="computers">Computers</string>
     <string name="using_computer">Using %1$s</string>
-    <string name="preferred_computer">%1$s · Preferred</string>
+    <string name="current_computer">%1$s · Current</string>
+    <string name="computer_checking">%1$s · Checking…</string>
+    <string name="computer_disconnected">%1$s · Disconnected</string>
+    <string name="computer_refused">%1$s · Unavailable</string>
     <string name="keep_recording">Keep recording</string>
     <string name="restart_on">Discard and try %1$s</string>
     <string name="time">%1$d:%2$02d</string>

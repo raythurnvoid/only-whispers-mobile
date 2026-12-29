@@ -22,6 +22,7 @@ data class PairedLaptop(
     val selected: Boolean = false,
     val nickname: String = "",
     val tailscale: String? = null,
+    val keyboard: Boolean = selected,
 ) {
     val address: EndpointAddr by lazy { EndpointTicket.fromString(ticket).endpointAddr() }
     val id: String by lazy { address.id().toString() }
@@ -32,12 +33,13 @@ data class PairedLaptop(
         list.firstOrNull { it.id == id } ?: throw UnknownPhoneException(name)
 
     fun toJson(): JSONObject = JSONObject().put("name", name).put("ticket", ticket)
-        .put("selected", selected).put("nickname", nickname).put("tailscale", tailscale)
+        .put("selected", selected).put("keyboard", keyboard).put("nickname", nickname).put("tailscale", tailscale)
 
     companion object {
         internal fun fromJson(item: JSONObject, first: Boolean) = PairedLaptop(
             item.getString("name"), item.getString("ticket"), item.optBoolean("selected", first),
             item.optString("nickname"), Tailscale.endpoint(item.opt("tailscale")),
+            item.optBoolean("keyboard", item.optBoolean("selected", first)),
         )
     }
 }
@@ -71,7 +73,7 @@ class Pairing(context: Context) {
         return SecretKey.generate().also { if (!write("phone", it.toBytes())) throw NotSavedException() }
     }
 
-    /** The keyboard tries the first computer. Home follows only an explicit choice. */
+    /** A manual choice sets both. Automatic keyboard changes leave Home alone. */
     fun laptops(): List<PairedLaptop> {
         val list = JSONArray(String(read("laptops") ?: return emptyList()))
         return List(list.length()) { index ->
@@ -85,7 +87,8 @@ class Pairing(context: Context) {
     fun add(laptop: PairedLaptop) = synchronized(saved) {
         val list = laptops()
         val old = list.find { it.id == laptop.id }
-        val fresh = laptop.copy(selected = list.isEmpty() || old?.selected == true, nickname = old?.nickname.orEmpty())
+        val fresh = laptop.copy(selected = list.isEmpty() || old?.selected == true,
+            keyboard = list.isEmpty() || old?.keyboard == true, nickname = old?.nickname.orEmpty())
         if (!save(listOf(fresh) + list.filter { it.id != laptop.id })) throw NotSavedException()
     }
 
@@ -103,10 +106,11 @@ class Pairing(context: Context) {
         if (laptops.firstOrNull()?.id != id) save(laptops.sortedByDescending { it.id == id })
     }
 
-    fun select(id: String): Boolean = synchronized(saved) {
+    fun select(id: String, automatic: Boolean = false): Boolean = synchronized(saved) {
         val list = laptops()
         if (list.none { it.id == id }) return false
-        save(list.map { it.copy(selected = it.id == id) }.sortedByDescending { it.selected })
+        if (automatic) save(list.map { it.copy(keyboard = it.id == id) })
+        else save(list.map { it.copy(selected = it.id == id, keyboard = it.id == id) }.sortedByDescending { it.selected })
     }
 
     fun rename(id: String, nickname: String): Boolean = synchronized(saved) {
@@ -115,7 +119,7 @@ class Pairing(context: Context) {
 
     fun remove(id: String): Boolean = synchronized(saved) {
         val remaining = laptops().filter { it.id != id }
-        save(if (remaining.size == 1) listOf(remaining.first().copy(selected = true)) else remaining)
+        save(if (remaining.size == 1) listOf(remaining.first().copy(selected = true, keyboard = true)) else remaining)
     }
 
     private fun save(laptops: List<PairedLaptop>): Boolean =

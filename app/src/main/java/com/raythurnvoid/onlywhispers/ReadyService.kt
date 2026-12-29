@@ -25,7 +25,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
-/** Started only from Keyboard setup. No recording, saved switch or automatic restart. */
+/** Started by the visible app or a new keyboard session. No recording or automatic restart. */
 class ReadyService : Service() {
     private val scope = MainScope()
     private val prepare: suspend (Context, ReadyComputers) -> Unit = Laptop.Companion::prepare
@@ -100,10 +100,14 @@ class ReadyService : Service() {
         val awake = getSystemService(PowerManager::class.java).isInteractive &&
             !getSystemService(KeyguardManager::class.java).isKeyguardLocked
         val allowed = laptops.isNotEmpty() && localNetworkAllowed()
-        if (awake && allowed && active != null && link == active && ready?.matches(laptops) == true) return
+        if (awake && allowed && active != null && link == active && ready?.matches(laptops) == true) {
+            ready?.changed(laptops)
+            return
+        }
         ready?.invalidate()
         checking?.cancel()
         ready = null
+        choices.value = emptyList()
         link = active
         if (!allowed) return stopSelf()
         if (!awake || active == null) {
@@ -111,7 +115,15 @@ class ReadyService : Service() {
             return
         }
         status.value = R.string.checking
-        val next = ReadyComputers(laptops) { status.value = it }
+        val next = ReadyComputers(laptops) { state ->
+            if (ready !== this) return@ReadyComputers
+            status.value = state
+            choices.value = laptopsForMenu()
+            val id = replacement()
+            if (id != null && !Pairing(this@ReadyService).select(id, automatic = true)) {
+                Toast.makeText(this@ReadyService, R.string.choice_failed, Toast.LENGTH_SHORT).show()
+            }
+        }
         ready = next
         checking = scope.launch {
             try {
@@ -132,6 +144,7 @@ class ReadyService : Service() {
             unregisterReceiver(screen)
             ready?.invalidate()
             scope.cancel()
+            choices.value = emptyList()
             status.value = 0
         }
         super.onDestroy()
@@ -141,7 +154,19 @@ class ReadyService : Service() {
         private const val CHANNEL = "keyboard"
         private var running: ReadyService? = null
         val status = MutableStateFlow(0)
+        val choices = MutableStateFlow<List<ComputerChoice>>(emptyList())
         val current get() = running?.ready
+
+        fun start(context: Context): Boolean {
+            if (running != null || !Microphone.real || !context.localNetworkAllowed()) return false
+            return try {
+                context.startForegroundService(Intent(context, ReadyService::class.java))
+                true
+            } catch (_: RuntimeException) {
+                Toast.makeText(context, R.string.ready_failed, Toast.LENGTH_LONG).show()
+                false
+            }
+        }
 
         fun computers(laptops: List<PairedLaptop>): ReadyComputers? {
             val service = running ?: return null

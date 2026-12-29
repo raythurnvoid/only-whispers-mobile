@@ -5,7 +5,6 @@ import computer.iroh.Endpoint
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -16,8 +15,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
+internal data class ComputerChoice(val laptop: PairedLaptop, val state: ReadyComputers.State)
+
 /** One unlocked network. The service and the keyboard both run on the main thread. */
-internal class ReadyComputers(val laptops: List<PairedLaptop>, private val report: (Int) -> Unit) {
+internal class ReadyComputers(private var paired: List<PairedLaptop>, private val report: ReadyComputers.(Int) -> Unit) {
+    val laptops get() = paired
+    private var selection = 0
     lateinit var endpoint: Endpoint
     private class Answer(val path: KeyboardPath?, val error: Exception? = null) {
         val time = SystemClock.elapsedRealtime()
@@ -34,11 +37,46 @@ internal class ReadyComputers(val laptops: List<PairedLaptop>, private val repor
 
     // Choosing or renaming a computer does not change its route.
     fun matches(paired: List<PairedLaptop>): Boolean = laptops.size == paired.size && laptops.all { old ->
-        paired.any { old.copy(name = it.name, nickname = it.nickname, selected = it.selected) == it }
+        paired.any { old.copy(name = it.name, nickname = it.nickname, selected = it.selected, keyboard = it.keyboard) == it }
+    }
+
+    fun changed(list: List<PairedLaptop>) {
+        if (paired == list) return
+        val current = list.find { it.keyboard }
+        if (current?.id != paired.find { it.keyboard }?.id) {
+            selection++
+            // A new choice in Home deserves a fresh check, not an earlier failure.
+            if (current != null && state(current.id) != State.READY) answers.value = answers.value?.minus(current.id)
+        }
+        paired = list
+        showStatus()
+    }
+
+    enum class State { READY, CHECKING, REFUSED, DISCONNECTED }
+
+    fun laptopsForMenu() = paired.map { ComputerChoice(it, state(it.id)) }
+        .sortedWith(compareBy({ it.state }, { !it.laptop.keyboard }, { it.laptop.label }))
+
+    fun state(id: String): State {
+        val result = answers.value?.get(id)?.takeIf { it.fresh } ?: return State.CHECKING
+        return when {
+            result.path != null -> State.READY
+            result.error != null -> State.REFUSED
+            else -> State.DISCONNECTED
+        }
+    }
+
+    // Keep the first successful reply first across refreshes. A pending check is not a loss.
+    fun replacement(): String? {
+        val current = paired.find { it.keyboard }
+        if (current != null && state(current.id) != State.DISCONNECTED) return null
+        return answers.value?.keys?.firstOrNull { state(it) == State.READY }
     }
 
     private fun update(id: String, answer: Answer) {
-        answers.value = (answers.value ?: return) + (id to answer)
+        val old = answers.value ?: return
+        val ordered = if (state(id) == State.READY) old else old - id
+        answers.value = ordered + (id to answer)
         showStatus()
     }
 
@@ -59,7 +97,13 @@ internal class ReadyComputers(val laptops: List<PairedLaptop>, private val repor
                     for (pc in laptops) launch {
                         while (isActive) {
                             val previous = answers.value?.get(pc.id)
-                            if (previous != null) delay(previous.time + REFRESH_MS - SystemClock.elapsedRealtime())
+                            if (previous != null) {
+                                withTimeoutOrNull(previous.time + REFRESH_MS - SystemClock.elapsedRealtime()) {
+                                    answers.first { it?.get(pc.id) !== previous }
+                                }
+                            }
+                            if (answers.value == null) return@launch
+                            val before = selection
                             val result = try {
                                 Answer(withTimeoutOrNull(12_000) { check(pc) })
                             } catch (error: CancellationException) {
@@ -68,6 +112,7 @@ internal class ReadyComputers(val laptops: List<PairedLaptop>, private val repor
                                 Answer(null, error)
                             }
                             ensureActive()
+                            if (before != selection && paired.any { it.keyboard && it.id == pc.id }) continue
                             update(pc.id, result)
                         }
                     }
@@ -84,17 +129,17 @@ internal class ReadyComputers(val laptops: List<PairedLaptop>, private val repor
         paired: List<PairedLaptop>,
         use: suspend (KeyboardPath, suspend () -> Unit) -> String?,
     ): String? {
-        val ids = paired.sortedByDescending { it.selected }.map { it.id }.toMutableList()
+        val ids = paired.sortedByDescending { it.keyboard }.map { it.id }.toMutableList()
         val deadline = SystemClock.elapsedRealtime() + Laptop.DIRECT_MS
         while (ids.isNotEmpty()) {
-            // A pending preferred check must not hold up an already verified alternative.
+            // A pending check must not hold up an already verified alternative.
             val results = withTimeoutOrNull(deadline - SystemClock.elapsedRealtime()) {
                 answers.map { map ->
                     if (map == null) throw NoAnswerException()
                     ids.map { id -> map[id]?.takeIf { it.fresh } }
                 }.first { list -> null !in list || list.any { it?.path != null } || list.first()?.error != null }
             } ?: run {
-                // A slow preferred computer must not turn another computer's refusal into Google speech.
+                // A slow computer must not turn another computer's refusal into Google speech.
                 val latest = answers.value ?: throw NoAnswerException()
                 ids.firstNotNullOfOrNull { latest[it]?.takeIf { it.fresh }?.error }?.let { throw it }
                 return null
@@ -114,7 +159,7 @@ internal class ReadyComputers(val laptops: List<PairedLaptop>, private val repor
                     if (answers.value == null) throw NoAnswerException()
                     speaking.value = true
                 }?.let { return it }
-                update(path.computer.id, Answer(null))
+                if (answers.value?.get(path.computer.id) === first) update(path.computer.id, Answer(null))
             } finally {
                 speaking.value = false
                 users.value--

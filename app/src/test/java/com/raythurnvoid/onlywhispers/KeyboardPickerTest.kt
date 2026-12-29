@@ -17,7 +17,7 @@ import android.view.View
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
-import android.widget.LinearLayout
+import android.widget.ListPopupWindow
 import android.widget.TextView
 import computer.iroh.EndpointAddr
 import computer.iroh.EndpointTicket
@@ -76,7 +76,10 @@ class KeyboardPickerTest {
     private val inserts = mutableListOf<String>()
     private val pairing = Pairing(keyboard)
     private val state = keyboard.getSharedPreferences("keyboard", Context.MODE_PRIVATE)
-    private val list = view.findViewById<LinearLayout>(R.id.list)
+    private val popup get() = ReflectionHelpers.getField<ListPopupWindow>(keyboard, "picker")
+    private val list get() = popup.listView!!
+    private val host = Robolectric.buildActivity(android.app.Activity::class.java).setup()
+    private val service = Robolectric.buildService(ReadyService::class.java).create()
     private val status get() = view.findViewById<TextView>(R.id.status).text.toString()
     private val computer get() = view.findViewById<Button>(R.id.computer).text.toString()
     private val starts get() = TestRecorder.starts
@@ -91,6 +94,14 @@ class KeyboardPickerTest {
 
     private val studio = pc("Studio")
     private val office = pc("Office")
+
+    private fun checksForMenu(check: suspend (PairedLaptop) -> KeyboardPath? = { KeyboardPath(it, it.address, 500) }) {
+        host.get().setContentView(view)
+        val prepare: suspend (Context, ReadyComputers) -> Unit = { _, computers -> computers.refresh(check) }
+        ReflectionHelpers.setField(service.get(), "prepare", prepare)
+        service.get().onStartCommand(Intent(), 0, 1)
+        clock.idle()
+    }
 
     private fun open(paired: Boolean = true) {
         TestRecorder.starts = 0
@@ -133,7 +144,8 @@ class KeyboardPickerTest {
     }
 
     private fun row(index: Int) {
-        list.getChildAt(index).performClick()
+        val item = list.adapter.getView(index, null, list)
+        list.performItemClick(item, index, list.adapter.getItemId(index))
         clock.idle()
     }
 
@@ -146,13 +158,14 @@ class KeyboardPickerTest {
 
     @Test fun pickSaveAndDismissBeforeAnyRecording() {
         open()
-        assertEquals("Checking computers…", status)
-        assertEquals(View.GONE, view.findViewById<View>(R.id.wave).visibility)
+        checksForMenu()
+        assertEquals("Checking…", status)
+        assertEquals(View.INVISIBLE, view.findViewById<View>(R.id.wave).visibility)
         assertEquals(View.INVISIBLE, view.findViewById<View>(R.id.stop).visibility)
         tap(R.id.computer)
         finish(0, studio)
         assertEquals("no mic while picking", 0, starts)
-        row(0)
+        row(1)
         assertEquals("saved the tapped computer", office.id, pairing.laptops().single { it.selected }.id)
         tap(R.id.computer)
         tap(R.id.computer)
@@ -169,10 +182,11 @@ class KeyboardPickerTest {
 
     @Test fun fallbackSameChoiceKeepAndDiscard() {
         open()
+        checksForMenu()
         finish(0, office)
         assertEquals(studio.id, pairing.laptops().single { it.selected }.id)
         tap(R.id.computer)
-        row(0)
+        row(1)
         assertEquals(office.id, pairing.laptops().single { it.selected }.id)
         assertEquals(1, starts)
         tap(R.id.computer)
@@ -193,15 +207,51 @@ class KeyboardPickerTest {
         assertTrue(inserts.isEmpty())
     }
 
+    @Test fun disconnectedAndPendingAreDisabledAndBackDoesNotEndSpeech() {
+        open()
+        val third = pc("Attic")
+        pairing.add(third)
+        val pending = CompletableDeferred<KeyboardPath?>()
+        checksForMenu { when (it.id) {
+            studio.id -> KeyboardPath(it, it.address, 500)
+            third.id -> null
+            else -> pending.await()
+        } }
+        finish(0, studio)
+        val stop = view.findViewById<View>(R.id.stop)
+        val bounds = listOf(view.height, stop.top, stop.bottom)
+        tap(R.id.computer)
+        assertEquals("popup keeps keyboard and Stop in place", bounds, listOf(view.height, stop.top, stop.bottom))
+        assertEquals(listOf("Studio · Current", "Office · Checking…", "Attic · Disconnected"),
+            (0 until list.count).map { list.getItemAtPosition(it) })
+        for (index in 1..2) {
+            assertFalse("only verified computers can be chosen", list.adapter.isEnabled(index))
+            row(index)
+            assertEquals(3, list.count)
+        }
+        pending.complete(KeyboardPath(office, office.address, 500))
+        clock.idle()
+        assertTrue("newly connected row updates while open", list.adapter.isEnabled(1))
+        keyboard.onKeyDown(android.view.KeyEvent.KEYCODE_BACK, android.view.KeyEvent(0, android.view.KeyEvent.KEYCODE_BACK))
+        assertEquals("Listening", status)
+        assertTrue(discards.isEmpty())
+        tap(R.id.computer)
+        tap(R.id.stop)
+        assertEquals(listOf("Finished"), inserts)
+    }
+
     @Test fun removedPairCannotBeSelected() {
         open()
+        checksForMenu()
         tap(R.id.computer)
+        val old = list.adapter.getView(0, null, list)
         pairing.add(pc("Third"))
         pairing.remove(studio.id)
+        clock.idle()
         assertFalse(pairing.laptops().any { it.selected })
-        row(1)
+        list.performItemClick(old, 0, 0)
         assertFalse(pairing.laptops().any { it.selected || it.id == studio.id })
-        assertEquals("Office", (list.getChildAt(0) as Button).text)
+        assertFalse((0 until list.count).any { list.getItemAtPosition(it).toString().startsWith("Studio") })
         tap(R.id.cancel)
         finish(0, studio)
         assertEquals(0, starts)
@@ -263,7 +313,7 @@ class KeyboardPickerTest {
         assertEquals(0, starts)
     }
 
-    @Test fun noPairsRequiresOnlineOptInOnceAndCanTurnItOff() {
+    @Test fun noPairsRequiresOnlineConsentOnce() {
         service(true)
         service(false)
         open(false)
@@ -286,14 +336,23 @@ class KeyboardPickerTest {
         supported(false)
         assertNotNull("automatic after opt-in", speech.lastRecognizerIntent)
         tap(R.id.cancel)
-        val main = Robolectric.buildActivity(MainActivity::class.java).setup()
-        main.get().findViewById<View>(R.id.keyboard_setup).performClick()
-        val option = main.get().findViewById<android.widget.CheckBox>(R.id.google_online)
-        assertEquals(View.VISIBLE, option.visibility)
-        assertTrue(option.isChecked)
-        option.performClick()
-        assertFalse(state.getBoolean(GoogleSpeech.ONLINE, true))
-        main.pause().stop().destroy()
+    }
+
+    @Test fun savedGrantTriesDeviceBeforeAutomaticRegularGoogle() {
+        state.edit().putBoolean(GoogleSpeech.ONLINE, true).commit()
+        service(true)
+        service(false)
+        open()
+        finish(0, null)
+        val device = speech
+        supported(true, "it-IT")
+        assertTrue(device.isDestroyed)
+        supported(false)
+        assertEquals("Google speech", computer)
+        assertNotNull("prior consent survives upgrade", speech.lastRecognizerIntent)
+        assertEquals("May send speech online", view.findViewById<TextView>(R.id.more).text)
+        assertEquals(0, starts)
+        tap(R.id.cancel)
     }
 
     @Test fun unrelatedProviderCannotStart() {
@@ -326,6 +385,7 @@ class KeyboardPickerTest {
     @Test fun pickerInterruptsGoogleSupportAndCancelsLateAnswers() {
         service(true)
         open()
+        checksForMenu()
         finish(0, null)
         val old = speech
         tap(R.id.computer)
@@ -334,7 +394,7 @@ class KeyboardPickerTest {
         clock.idle()
         assertNull(old.lastRecognizerIntent)
         assertEquals(0, starts)
-        row(1)
+        row(0)
         finish(1, studio)
         assertEquals(1, starts)
         assertEquals("Using Studio", computer)
@@ -507,6 +567,8 @@ class KeyboardPickerTest {
 
     @After fun close() {
         controller.destroy()
+        service.destroy()
+        host.pause().stop().destroy()
         clock.idle()
     }
 }

@@ -9,12 +9,15 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.text.InputType
 import android.view.HapticFeedbackConstants
+import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
+import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.ImageView
-import android.widget.LinearLayout
-import android.widget.ScrollView
+import android.widget.ListPopupWindow
+import android.widget.PopupWindow
 import android.widget.TextView
 import android.widget.Toast
 import kotlinx.coroutines.CancellationException
@@ -29,6 +32,8 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import java.io.FileDescriptor
+import java.io.PrintWriter
 
 /** Every app tells the keyboard the type of its field. An app that does not say "password" cannot be detected. */
 internal fun isPassword(inputType: Int): Boolean {
@@ -74,17 +79,15 @@ class DictationKeyboard : InputMethodService() {
     private var recorder: Recorder? = null
     private val pairing by lazy { Pairing(this) }
     private var laptops = emptyList<PairedLaptop>()
-    private val connect: suspend (Context, Pairing, List<PairedLaptop>, () -> Boolean,
+    private val connect: suspend (DictationKeyboard, Pairing, List<PairedLaptop>, () -> Boolean,
         suspend (PairedLaptop) -> ReceiveChannel<ByteArray>) -> String? = Laptop.Companion::keyboard
-    private var picking = false
+    private var picker: ListPopupWindow? = null
     private var target: PairedLaptop? = null
     private var google: GoogleSpeech? = null
     private var localGoogle = false
     private var consent: CompletableDeferred<Unit>? = null
     private var fieldId = 0
-    private var allowChoice = false
     private lateinit var computer: Button
-    private lateinit var choices: ScrollView
     /** What the user sees. */
     private enum class Step { CHECKING, GOOGLE, ALLOW, STARTING, LISTENING, WRITING, PROBLEM }
     private var step = Step.CHECKING
@@ -105,6 +108,17 @@ class DictationKeyboard : InputMethodService() {
     private lateinit var stop: Button
     private lateinit var cancel: Button
 
+    // Only elapsed times for this take, available through Android's protected IME dump.
+    private val times = linkedMapOf<String, Long>()
+    internal fun mark(stage: String) {
+        times[stage] = SystemClock.elapsedRealtime()
+    }
+
+    override fun dump(fd: FileDescriptor, out: PrintWriter, args: Array<out String>?) {
+        super.dump(fd, out, args)
+        out.println("Keyboard elapsed ms: opened=$opened shown=$shown $times mic=${recorder?.requestedAt} first=${recorder?.firstAt}")
+    }
+
     /** Android leaves this keyboard open when the user turns the screen off. It must not record then. */
     private val screenOff = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) = goBack()
@@ -119,6 +133,8 @@ class DictationKeyboard : InputMethodService() {
     }
 
     override fun onCreateInputView(): View {
+        val resume = picker != null && step != Step.LISTENING && step != Step.PROBLEM
+        closePicker()
         val view = layoutInflater.inflate(R.layout.keyboard, null)
         viewSince = SystemClock.elapsedRealtime()
         status = view.findViewById(R.id.status)
@@ -129,18 +145,7 @@ class DictationKeyboard : InputMethodService() {
         stop = view.findViewById(R.id.stop)
         cancel = view.findViewById(R.id.cancel)
         computer = view.findViewById(R.id.computer)
-        choices = view.findViewById(R.id.choices)
-        computer.setOnClickListener {
-            picking = !picking
-            if (step == Step.LISTENING || step == Step.PROBLEM) {
-                show(step)
-            } else if (picking) {
-                work?.cancel()
-                show(Step.CHECKING)
-            } else {
-                startWork(currentInputEditorInfo)
-            }
-        }
+        computer.setOnClickListener { if (picker == null) openPicker() else picker?.dismiss() }
         view.minimumHeight = keyboardHeight(0)
         view.setOnApplyWindowInsetsListener { _, insets ->
             view.onApplyWindowInsets(insets).also { view.minimumHeight = keyboardHeight(view.paddingBottom) }
@@ -151,7 +156,7 @@ class DictationKeyboard : InputMethodService() {
             goBack()
         }
         // The user turned the phone: go on where it was.
-        show(step)
+        if (resume) startWork(currentInputEditorInfo) else show(step)
         return view
     }
 
@@ -178,7 +183,9 @@ class DictationKeyboard : InputMethodService() {
         val previous = work
         previous?.cancel()
         fieldId = info.fieldId
-        picking = false
+        closePicker()
+        times.clear()
+        mark("work")
         target = null
         google = null
         recorder = null
@@ -209,7 +216,7 @@ class DictationKeyboard : InputMethodService() {
             }
             // A message is on the keyboard. The user taps a field to go on, so the normal keyboard comes back.
             // Right after turning the phone it is no tap.
-            !picking && work?.isActive != true && !restarting && hasField() && SystemClock.elapsedRealtime() - viewSince > TURN_MS -> goBack()
+            picker == null && work?.isActive != true && !restarting && hasField() && SystemClock.elapsedRealtime() - viewSince > TURN_MS -> goBack()
         }
     }
 
@@ -220,6 +227,7 @@ class DictationKeyboard : InputMethodService() {
      */
     override fun onWindowHidden() {
         super.onWindowHidden()
+        mark("hidden")
         val early = SystemClock.elapsedRealtime() - shown < FOCUS_LOSS_MS
         asking?.cancel()
         asking = scope.launch {
@@ -249,6 +257,7 @@ class DictationKeyboard : InputMethodService() {
      */
     private suspend fun askToShow(until: Long) {
         while (!isInputViewShown && currentInputEditorInfo?.packageName == app && SystemClock.elapsedRealtime() < until) {
+            mark("reshow")
             requestShowSelf(0)
             delay(300)
         }
@@ -265,6 +274,7 @@ class DictationKeyboard : InputMethodService() {
     private fun state() = getSharedPreferences("keyboard", MODE_PRIVATE)
 
     override fun onDestroy() {
+        closePicker()
         // Android can also end this keyboard while it stays the chosen one. Then nobody taps the microphone before the next start.
         val chosen = Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
         if (chosen?.startsWith("$packageName/") != true) state().edit().putBoolean(OPEN, false).apply()
@@ -275,73 +285,116 @@ class DictationKeyboard : InputMethodService() {
 
     private fun showComputer() {
         val target = target
-        val preferred = laptops.find { it.selected }
-        val enabled = laptops.isNotEmpty() && step != Step.WRITING && step != Step.STARTING
-        if (!enabled) picking = false
-        choices.show(picking)
-        computer.keepScreenOn = picking
-        status.show(!picking)
-        wave.show(!picking && (step == Step.LISTENING || step == Step.WRITING))
+        val current = laptops.find { it.keyboard }
+        val enabled = laptops.isNotEmpty() && step != Step.WRITING && step != Step.STARTING && waitingText == null
+        if (!enabled) closePicker()
+        wave.visibility = if (step == Step.LISTENING || step == Step.WRITING) View.VISIBLE else View.INVISIBLE
         val usingGoogle = google != null && step in listOf(Step.STARTING, Step.LISTENING, Step.WRITING)
-        computer.show(usingGoogle || laptops.isNotEmpty() && (step != Step.PROBLEM || allowChoice))
+        computer.visibility = if (usingGoogle || laptops.isNotEmpty()) View.VISIBLE else View.INVISIBLE
         computer.isEnabled = enabled
         computer.text = when {
             usingGoogle -> getString(if (localGoogle) R.string.google_local else R.string.google_regular)
             target != null && step != Step.PROBLEM -> getString(R.string.using_computer, target.label)
-            picking || preferred == null -> getString(R.string.computers)
-            else -> getString(R.string.preferred_computer, preferred.label)
+            current != null && step == Step.CHECKING -> getString(R.string.current_computer, current.label)
+            else -> getString(R.string.computers)
         }
         computer.contentDescription = if (enabled) getString(R.string.computer_button, computer.text) else computer.text
-        val icon = if (picking) R.drawable.chevron_up else if (enabled) R.drawable.chevron_down else 0
+        val icon = if (picker != null) R.drawable.chevron_up else if (enabled) R.drawable.chevron_down else 0
         computer.setCompoundDrawablesRelativeWithIntrinsicBounds(if (usingGoogle) 0 else R.drawable.laptop, 0, icon, 0)
-        if (!picking) return
-        val list = choices.findViewById<LinearLayout>(R.id.list)
-        list.removeAllViews()
-        choices.scrollTo(0, 0)
-        fun row(label: String, confirm: Boolean = false, action: () -> Unit) {
-            list.addView(Button(this, null, 0, R.style.Found).apply {
-                text = label
-                if (confirm) {
-                    setCompoundDrawablesRelative(null, null, null, null)
-                    gravity = android.view.Gravity.CENTER
-                    textSize = 16f
-                    includeFontPadding = false
-                }
-                setOnClickListener { action() }
-            })
+    }
+
+    private fun closePicker() {
+        val popup = picker
+        picker = null
+        popup?.dismiss()
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_BACK && picker != null) {
+            picker?.dismiss()
+            return true
         }
-        for (laptop in laptops.sortedBy { it.label }) {
-            row(if (laptop.selected) getString(R.string.preferred_computer, laptop.label) else laptop.label) {
-                if (step != Step.LISTENING || laptop.id == target?.id) {
-                    choose(laptop, restart = false)
-                } else {
-                    list.removeAllViews()
-                    choices.scrollTo(0, 0)
-                    row(getString(R.string.keep_recording), confirm = true) {
-                        picking = false
-                        show(step)
-                    }
-                    val since = SystemClock.elapsedRealtime()
-                    row(getString(R.string.restart_on, laptop.label), confirm = true) {
-                        if (SystemClock.elapsedRealtime() - since >= NEW_BUTTON_MS) choose(laptop, restart = true)
+        return super.onKeyDown(keyCode, event)
+    }
+
+    private fun openPicker() {
+        val paused = step != Step.LISTENING && step != Step.PROBLEM
+        if (paused) work?.cancel()
+        val popup = ListPopupWindow(this).apply {
+            anchorView = computer
+            inputMethodMode = PopupWindow.INPUT_METHOD_NOT_NEEDED
+            width = minOf(computer.rootView.width, (320 * resources.displayMetrics.density).toInt())
+        }
+        picker = popup
+        showComputer()
+        var confirm: PairedLaptop? = null
+        var since = 0L
+        popup.setOnItemClickListener { _, view, index, _ ->
+            if (!view.isEnabled || picker !== popup) return@setOnItemClickListener
+            val restart = confirm
+            if (restart != null) {
+                if (index == 0) popup.dismiss()
+                else if (SystemClock.elapsedRealtime() - since >= NEW_BUTTON_MS) choose(restart, restart = true)
+                return@setOnItemClickListener
+            }
+            val pc = view.tag as? PairedLaptop ?: return@setOnItemClickListener
+            if (step == Step.LISTENING && pc.id != target?.id) {
+                confirm = pc
+                since = SystemClock.elapsedRealtime()
+                popup.setAdapter(ArrayAdapter(this, R.layout.computer_choice,
+                    listOf(getString(R.string.keep_recording), getString(R.string.restart_on, pc.label))))
+                popup.show()
+            } else choose(pc, restart = false)
+        }
+        val updates = scope.launch {
+            ReadyService.choices.collect { choices ->
+                confirm = null
+                val rows = choices.ifEmpty {
+                    val state = if (ReadyService.status.value == R.string.ready_offline) ReadyComputers.State.DISCONNECTED
+                        else ReadyComputers.State.CHECKING
+                    pairing.laptops().map { ComputerChoice(it, state) }
+                }
+                if (rows.isEmpty()) return@collect popup.dismiss()
+                val labels = rows.map { (pc, state) ->
+                    when (state) {
+                        ReadyComputers.State.READY -> if (pc.keyboard) getString(R.string.current_computer, pc.label) else pc.label
+                        ReadyComputers.State.CHECKING -> getString(R.string.computer_checking, pc.label)
+                        ReadyComputers.State.DISCONNECTED -> getString(R.string.computer_disconnected, pc.label)
+                        ReadyComputers.State.REFUSED -> getString(R.string.computer_refused, pc.label)
                     }
                 }
+                popup.setAdapter(object : ArrayAdapter<String>(this@DictationKeyboard, R.layout.computer_choice, labels) {
+                    override fun areAllItemsEnabled() = false
+                    override fun isEnabled(position: Int) = rows[position].state == ReadyComputers.State.READY
+                    override fun getView(position: Int, convert: View?, parent: ViewGroup) =
+                        super.getView(position, convert, parent).apply {
+                            isEnabled = isEnabled(position)
+                            alpha = if (isEnabled) 1f else 0.65f
+                            tag = rows[position].laptop
+                        }
+                })
+                popup.show()
+            }
+        }
+        popup.setOnDismissListener {
+            updates.cancel()
+            if (picker === popup) {
+                picker = null
+                if (paused) startWork(currentInputEditorInfo) else showComputer()
             }
         }
     }
 
     private fun choose(laptop: PairedLaptop, restart: Boolean) {
-        if (!picking || leaving || restart && (step != Step.LISTENING || recorder?.isStopped == true)) return
+        if (picker == null || leaving || restart && (step != Step.LISTENING || recorder?.isStopped == true)) return
         val info = currentInputEditorInfo ?: return
         if (changedField(info) || isPassword(info.inputType)) return
-        if (!pairing.select(laptop.id)) {
+        if (ReadyService.current?.state(laptop.id) != ReadyComputers.State.READY || !pairing.select(laptop.id)) {
             Toast.makeText(this, R.string.choice_failed, Toast.LENGTH_SHORT).show()
-            laptops = pairing.laptops()
-            if (laptops.isEmpty() && step == Step.CHECKING) startWork(info) else show(step)
             return
         }
         laptops = pairing.laptops()
-        picking = false
+        closePicker()
         if (!restart && step == Step.LISTENING) return show(step)
         cancelled = restart
         startWork(info)
@@ -349,13 +402,17 @@ class DictationKeyboard : InputMethodService() {
 
     private suspend fun dictate() {
         try {
+            mark("pairing")
             laptops = pairing.laptops()
             show(Step.CHECKING)
             val text = coroutineScope {
+                mark("route")
                 connect(this@DictationKeyboard, pairing, laptops, { cancelled }) { laptop ->
+                    mark("visibleWait")
                     val hidden = !isInputViewShown
                     val checked = ReadyService.current
                     waitForKeyboard()
+                    mark("visible")
                     if (checked != null && checked !== ReadyService.current) throw NoAnswerException()
                     target = if (hidden) laptop.current(pairing.laptops()) else laptop
                     record(this)
@@ -374,7 +431,7 @@ class DictationKeyboard : InputMethodService() {
                 return showProblem(getString(message), sayAgain = true)
             }
             val sign = if (error is NoAnswerException) R.drawable.laptop_off else R.drawable.alert
-            showProblem(problemText(error), sign, canSayAgain(error), error is UnknownPhoneException)
+            showProblem(problemText(error), sign, canSayAgain(error))
         }
     }
 
@@ -456,6 +513,7 @@ class DictationKeyboard : InputMethodService() {
     private fun hear(first: Float, second: Float) {
         if (step == Step.STARTING) {
             listeningSince = SystemClock.elapsedRealtime()
+            mark("cue")
             show(Step.LISTENING)
             stop.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
         }
@@ -463,6 +521,7 @@ class DictationKeyboard : InputMethodService() {
     }
 
     private fun tapButton() {
+        if (picker != null && step != Step.LISTENING) return
         // This tap was meant for the last button in this place.
         if (leaving || step != Step.LISTENING && SystemClock.elapsedRealtime() - buttonSince < NEW_BUTTON_MS) return
         stop.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
@@ -472,22 +531,24 @@ class DictationKeyboard : InputMethodService() {
                 state().edit().putBoolean(GoogleSpeech.ONLINE, true).apply()
                 consent?.complete(Unit)
             }
-            Step.LISTENING -> if (google != null) {
-                show(Step.WRITING)
-                google?.stop()
-            } else recorder?.stop()
+            Step.LISTENING -> {
+                closePicker()
+                if (google != null) {
+                    show(Step.WRITING)
+                    google?.stop()
+                } else recorder?.stop()
+            }
             else -> Unit
         }
     }
 
     /** The first line of [message] is the title. */
-    private fun showProblem(message: String, sign: Int = R.drawable.alert, sayAgain: Boolean = false, choose: Boolean = false) {
+    private fun showProblem(message: String, sign: Int = R.drawable.alert, sayAgain: Boolean = false) {
         recorder?.stop()
-        picking = false
+        closePicker()
         problem = message
         problemSign = sign
         canSayAgain = sayAgain
-        allowChoice = sayAgain || choose
         show(Step.PROBLEM)
     }
 
@@ -513,9 +574,9 @@ class DictationKeyboard : InputMethodService() {
             Step.PROBLEM -> problem.substringAfter("\n", "").takeIf { it != getString(R.string.say_again) + "." }
             else -> null
         }
-        more.show(!picking && more.text.isNotEmpty())
+        more.show(more.text.isNotEmpty())
         sign.setImageResource(problemSign)
-        sign.show(!picking && isProblem)
+        sign.show(isProblem)
         wave.isWriting = next == Step.WRITING
         showComputer()
         time.visibility = if (next == Step.LISTENING) View.VISIBLE else View.INVISIBLE
@@ -526,7 +587,7 @@ class DictationKeyboard : InputMethodService() {
         })
         stop.setCompoundDrawablesRelativeWithIntrinsicBounds(if (next == Step.LISTENING) R.drawable.stop else R.drawable.speak, 0, 0, 0)
         // Not GONE: then the text would move, and nothing may take the place of Stop for a second tap.
-        stop.visibility = if (next == Step.LISTENING || next == Step.ALLOW || isProblem && canSayAgain && !picking) View.VISIBLE else View.INVISIBLE
+        stop.visibility = if (next == Step.LISTENING || next == Step.ALLOW || isProblem && canSayAgain) View.VISIBLE else View.INVISIBLE
         cancel.setText(if (isProblem) R.string.back else R.string.cancel)
         cancel.setCompoundDrawablesRelativeWithIntrinsicBounds(if (isProblem) R.drawable.back else R.drawable.cancel, 0, 0, 0)
         showTime()
@@ -540,6 +601,7 @@ class DictationKeyboard : InputMethodService() {
     /** Works again at each call: the user must never be stuck in this keyboard. */
     private fun goBack() {
         leaving = true
+        closePicker()
         work?.cancel()
         state().edit().putBoolean(OPEN, false).apply()
         if (!switchToPreviousInputMethod()) switchToNextInputMethod(false)

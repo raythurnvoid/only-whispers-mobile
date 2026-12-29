@@ -8,7 +8,8 @@ import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.os.Looper
 import android.os.PowerManager
-import android.widget.CheckBox
+import android.view.inputmethod.InputMethodInfo
+import android.view.inputmethod.InputMethodManager
 import computer.iroh.EndpointAddr
 import computer.iroh.EndpointTicket
 import computer.iroh.SecretKey
@@ -84,7 +85,7 @@ class ReadyComputersTest {
         val sent = mutableListOf<String>()
         scope.launch { ready.refresh(::path) }
         clock.idle()
-        val switched = listOf(studio.copy(selected = false), office.copy(selected = true))
+        val switched = listOf(studio.copy(keyboard = false), office.copy(keyboard = true))
         assertTrue(ready.matches(switched))
         assertFalse(ready.matches(listOf(office)))
         assertFalse(ready.matches(listOf(office, studio.copy(tailscale = "100.72.1.1:42158"))))
@@ -276,31 +277,88 @@ class ReadyComputersTest {
         assertTrue(shadowOf(network).networkCallbacks.isEmpty())
     }
 
-    @Test fun optInAsksOnceAndStillStartsWithNotificationsDenied() {
-        val owner = Robolectric.buildActivity(MainActivity::class.java).setup()
+    @Test fun configuredKeyboardStartsChecksFromVisibleAppWithoutSettingsOrPermissionPrompt() {
+        val owner = Robolectric.buildActivity(MainActivity::class.java).create()
         val activity = owner.get()
-        clock.idle()
         Pairing(activity).add(studio)
-        activity.findViewById<android.view.View>(R.id.keyboard_setup).performClick()
-        val option = activity.findViewById<CheckBox>(R.id.keep_ready)
+        val home = ReflectionHelpers.getField<LibraryScreen>(activity, "home")
+        val connect: suspend (List<PairedLaptop>, (PairedLaptop) -> Unit) -> LibraryControl = { _, _ -> awaitCancellation() }
+        ReflectionHelpers.setField(home, "connect", connect)
+        shadowOf(activity.application).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        val input = shadowOf(activity.getSystemService(InputMethodManager::class.java))
+        input.setEnabledInputMethodInfoList(listOf(InputMethodInfo(activity.packageName, "DictationKeyboard", "Voice", null)))
+        owner.start().resume().visible()
         val ui = shadowOf(activity)
-        assertFalse(option.isChecked)
-        option.performClick()
-        val request = ui.lastRequestedPermission
-        assertEquals(listOf(android.Manifest.permission.POST_NOTIFICATIONS), request.requestedPermissions.toList())
-        activity.onRequestPermissionsResult(request.requestCode, request.requestedPermissions,
-            intArrayOf(android.content.pm.PackageManager.PERMISSION_DENIED))
-        assertEquals(ReadyService::class.java.name, ui.nextStartedService.component!!.className)
-        option.performClick()
-        assertSame("no second prompt", request, ui.lastRequestedPermission)
-        assertEquals(ReadyService::class.java.name, ui.nextStartedService.component!!.className)
-        activity.onRequestPermissionsResult(request.requestCode, request.requestedPermissions, intArrayOf())
-        ReadyService.status.value = R.string.ready_offline
-        clock.idle()
-        assertTrue("dismissal still leaves an in-app stop control", option.isChecked)
-        option.performClick()
-        assertEquals(ReadyService::class.java.name, ui.nextStoppedService.component!!.className)
-        ReadyService.status.value = 0
+        assertEquals("start checks automatically", ReadyService::class.java.name, ui.nextStartedService?.component?.className)
+        assertNull(ui.lastRequestedPermission)
         owner.pause().stop().destroy()
+    }
+
+    @Test fun firstReadyReplacementSticksWithoutMovingHomeOrOverridingManualSelection() {
+        val owner = Robolectric.buildService(ReadyService::class.java).create()
+        val service = owner.get()
+        val pairing = Pairing(service)
+        val third = pc("Attic", false)
+        for (pc in listOf(studio, office, third)) pairing.add(pc)
+        var online = setOf(office.id, third.id)
+        val prepare: suspend (Context, ReadyComputers) -> Unit = { _, computers ->
+            computers.refresh { pc ->
+                delay(when (pc.id) { studio.id -> 300L; office.id -> 50L; else -> 100L })
+                if (pc.id in online) path(pc) else null
+            }
+        }
+        ReflectionHelpers.setField(service, "prepare", prepare)
+        fun current() = Pairing(service).laptops().single { it.keyboard }
+        service.onStartCommand(Intent(), 0, 1)
+        try {
+            clock.idleFor(Duration.ofMillis(200))
+            assertEquals("pending is not disconnected", studio.id, current().id)
+            clock.idleFor(Duration.ofMillis(100))
+            assertEquals("remember first verified reply before a tap", office.id, current().id)
+            assertEquals("leave Home on Studio", studio.id, pairing.laptops().single { it.selected }.id)
+            assertEquals(listOf("Office", "Attic", "Studio"), ReadyService.choices.value.map { it.laptop.name })
+            assertEquals(ReadyComputers.State.DISCONNECTED, ReadyService.choices.value.last().state)
+            online = online + studio.id
+            clock.idleFor(Duration.ofSeconds(31))
+            assertEquals("no bounce on return", office.id, current().id)
+            pairing.rename(office.id, "Desk")
+            assertEquals("Desk", current().label)
+            pairing.select(third.id)
+            clock.idleFor(Duration.ofSeconds(31))
+            assertEquals("keep a manual choice", third.id, current().id)
+            pairing.select(office.id)
+            online = setOf(office.id)
+            clock.idleFor(Duration.ofSeconds(31))
+            online = online + third.id
+            pairing.select(third.id)
+            clock.idleFor(Duration.ofMillis(120))
+            assertEquals("verify a manual choice without its previous failure", ReadyComputers.State.READY,
+                ReadyService.current!!.state(third.id))
+            online = emptySet()
+            clock.idleFor(Duration.ofSeconds(31))
+            assertEquals(R.string.none_ready, ReadyService.status.value)
+            online = setOf(studio.id, office.id)
+            clock.idleFor(Duration.ofSeconds(31))
+            assertEquals("return from all offline", office.id, current().id)
+        } finally {
+            owner.destroy()
+            clock.idle()
+        }
+    }
+
+    @Test fun lateFailuresCannotUndoAnExplicitChoice() {
+        val pending = CompletableDeferred<KeyboardPath?>()
+        var officeChecks = 0
+        scope.launch {
+            ready.refresh {
+                if (it.id == office.id && officeChecks++ == 0) pending.await() else path(it)
+            }
+        }
+        clock.idle()
+        ready.changed(listOf(office.copy(keyboard = true), studio.copy(keyboard = false)))
+        pending.complete(null)
+        clock.idle()
+        assertEquals("discard the old check and verify again", ReadyComputers.State.READY, ready.state(office.id))
+        assertNull(ready.replacement())
     }
 }

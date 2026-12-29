@@ -24,6 +24,7 @@ import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -359,7 +360,7 @@ class Laptop private constructor(
 
         /** The receiver allows one stream. Even a ready computer needs a new connection. */
         internal suspend fun keyboard(
-            context: Context,
+            context: DictationKeyboard,
             pairing: Pairing,
             laptops: List<PairedLaptop>,
             cancelled: () -> Boolean,
@@ -367,12 +368,16 @@ class Laptop private constructor(
         ): String? {
             if (laptops.isEmpty()) return null
             suspend fun Endpoint.speak(path: KeyboardPath, stopChecks: suspend () -> Unit): String? {
+                context.mark("dial")
                 val laptop = dial(path) ?: return null
+                context.mark("connected")
                 var started = false
                 try {
                     currentCoroutineContext().ensureActive()
                     path.computer.current(pairing.laptops())
+                    context.mark("stream")
                     return laptop.dictate({
+                        context.mark("header")
                         currentCoroutineContext().ensureActive()
                         stopChecks()
                         val current = path.computer.current(pairing.laptops())
@@ -386,9 +391,13 @@ class Laptop private constructor(
                     laptop.close(cancelled = cancelled() || !started)
                 }
             }
+            if (ReadyService.start(context)) {
+                withTimeoutOrNull(DIRECT_MS) { ReadyService.status.first { it != 0 } }
+            }
             val ready = ReadyService.computers(laptops)
             if (ready != null) return ready.route(laptops) { path, stop -> ready.endpoint.speak(path, stop) }
             if (ReadyService.status.value == R.string.ready_offline) return null
+            if (ReadyService.status.value == R.string.ready_paused) throw NoAnswerException()
             val endpoint = keyboardEndpoint(context, pairing, laptops)
             try {
                 return keyboardRoute(laptops, LaptopFinder::find, { Tailscale.available(context, it) },

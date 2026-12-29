@@ -74,25 +74,10 @@
                     android:layout_height="wrap_content"
                     android:orientation="vertical" />
 
-                <CheckBox
-                    android:id="@+id/keep_ready"
+                <TextView
+                    android:id="@+id/keyboard_info"
                     style="@style/Reading"
-                    android:buttonTint="@color/tab_ink"
-                    android:minHeight="48dp"
-                    android:paddingHorizontal="8dp"
-                    android:paddingVertical="8dp"
-                    android:saveEnabled="false"
-                    android:visibility="gone" />
-
-                <CheckBox
-                    android:id="@+id/google_online"
-                    style="@style/Reading"
-                    android:buttonTint="@color/tab_ink"
-                    android:minHeight="48dp"
-                    android:paddingStart="8dp"
-                    android:paddingEnd="8dp"
-                    android:saveEnabled="false"
-                    android:text="@string/google_option"
+                    android:padding="8dp"
                     android:visibility="gone" />
             </LinearLayout>
 

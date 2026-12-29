@@ -1,5 +1,6 @@
 package com.raythurnvoid.onlywhispers
 
+import android.os.SystemClock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
@@ -18,6 +19,10 @@ class Recorder(private val onSound: (first: Float, second: Float) -> Unit) {
     @Volatile
     var isStopped = false
         private set
+    @Volatile var requestedAt = 0L
+        private set
+    @Volatile var firstAt = 0L
+        private set
 
     fun stop() {
         isStopped = true
@@ -34,6 +39,7 @@ class Recorder(private val onSound: (first: Float, second: Float) -> Unit) {
                 return@launch
             }
             try {
+                requestedAt = SystemClock.elapsedRealtime()
                 microphone = Microphone()
                 microphone.start()
                 var parts = 0
@@ -41,6 +47,7 @@ class Recorder(private val onSound: (first: Float, second: Float) -> Unit) {
                     val part = ByteArray(PART_BYTES)
                     val size = microphone.read(part)
                     check(size > 0) { "The microphone stopped." }
+                    if (parts == 0) firstAt = SystemClock.elapsedRealtime()
                     val half = size / 4 * 2
                     onSound(level(part, 0, half), level(part, half, size))
                     sound.send(part.copyOf(size))

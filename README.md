@@ -48,29 +48,27 @@ For Tailscale, enable it on both devices and connect nearby first.
 
 ## Choose a computer
 
-Tap the computer name in the voice keyboard or Home to set your preference for both.
-The microphone stays off during the check and while you choose before speaking.
-If you are already speaking, keep recording or confirm that you want to discard the take and start again.
-After Stop, let that computer finish.
+Tap the computer name in Home or the voice keyboard to choose a computer for both.
+The keyboard shows the current computer first, then other ready computers. It shows
+computers being checked and disconnected computers below them. Only ready computers
+can be picked. Before you speak, the microphone stays off while you choose.
+During a recording, keep it or confirm that you want to discard it and speak again.
 
-The keyboard and a fresh Home try your preferred computer first, including its saved
-routes and Tailscale when available. If it cannot connect, the phone tries your other
-paired computers. The screen shows which computer it uses. Your preference stays the same.
-To check one computer on its own, tap its name in the app’s list.
+If the current computer stops answering, the keyboard remembers the first available
+replacement. It stays there when the old computer returns. This does not move Home,
+change a recording or send a take twice. A fresh Home still tries your last manual
+choice first. Tap a computer in Home to check it on its own.
 
-## Start the keyboard faster
+## How the keyboard starts
 
-After pairing, turn on **Keep computers ready** in **Keyboard setup**. This uses
-more battery. While the phone is awake and unlocked, Only Whispers checks paired
-computers in parallel. Checks use no microphone. They pause when the screen goes off.
+With the keyboard set up, opening the app or using the voice keyboard starts
+background checks. These use more battery. They pause when the phone locks or
+the screen goes off. Checks never use the microphone. Android can stop the
+service. If you see its notification, you can also tap **Stop** there.
 
-On a mic tap, the keyboard uses your preferred computer if ready. It can use
-another ready one while the first is still connecting. If none answers promptly,
-it tries Google speech. Wait for **Listening** before speaking.
-
-Turn checks off in **Keyboard setup** or tap **Stop** in the notification.
-Notifications are optional. If Android stops the service or you restart the
-phone, turn checks on again.
+On a tap, the keyboard can use a ready computer while the current one is still
+connecting. A pending check alone does not change the saved choice. If no computer
+answers promptly, it tries Google speech. Wait for **Listening** before speaking.
 
 ## Google speech in the keyboard
 
@@ -80,7 +78,8 @@ speech services. It prefers on-device speech for the phone's language. Wait for
 
 The regular Google service may send speech online. **Allow Google** lets it start
 automatically now and on future attempts when no computer or on-device model is
-available. Turn it off in **Keyboard setup**. If Google speech is missing or the
+available. Earlier grants still apply. Without a grant you can cancel before
+any speech goes online. If Google speech is missing or the
 language is unavailable, connect a computer or check Google's speech settings.
 Google results go to the text field only. They never become a recording in Home.
 
