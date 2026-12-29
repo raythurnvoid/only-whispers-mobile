@@ -362,6 +362,34 @@ class KeyboardPickerTest {
         assertEquals(1, starts)
     }
 
+    @Test fun routeLostWhileHiddenDoesNotStartWhenVisible() {
+        open()
+        val service = Robolectric.buildService(ReadyService::class.java).create()
+        val prepare: suspend (Context, ReadyComputers) -> Unit = { _, _ -> kotlinx.coroutines.awaitCancellation() }
+        ReflectionHelpers.setField(service.get(), "prepare", prepare)
+        service.get().onStartCommand(Intent(), 0, 1)
+        clock.idle()
+        assertNotNull(ReadyService.current)
+        ReflectionHelpers.setField(keyboard, "mDecorViewVisible", false)
+        keyboard.onWindowHidden()
+        finish(0, studio)
+        service.destroy()
+        ReflectionHelpers.setField(keyboard, "mDecorViewVisible", true)
+        clock.idleFor(Duration.ofMillis(310))
+        assertEquals("check the route again after waiting for visibility", 0, starts)
+    }
+
+    @Test fun unpairedWhileHiddenCannotStartRecording() {
+        open()
+        ReflectionHelpers.setField(keyboard, "mDecorViewVisible", false)
+        keyboard.onWindowHidden()
+        finish(0, studio)
+        pairing.remove(studio.id)
+        ReflectionHelpers.setField(keyboard, "mDecorViewVisible", true)
+        clock.idleFor(Duration.ofMillis(310))
+        assertEquals("check pairing again after waiting for visibility", 0, starts)
+    }
+
     @Test fun hiddenDuringGoogleCheckNeverStartsAfterLeaving() {
         service(true)
         open(false)

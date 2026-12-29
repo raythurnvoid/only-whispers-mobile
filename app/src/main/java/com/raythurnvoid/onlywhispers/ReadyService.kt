@@ -141,6 +141,7 @@ class ReadyService : Service() {
         private const val CHANNEL = "keyboard"
         private var running: ReadyService? = null
         val status = MutableStateFlow(0)
+        val current get() = running?.ready
 
         fun computers(laptops: List<PairedLaptop>): ReadyComputers? {
             val service = running ?: return null

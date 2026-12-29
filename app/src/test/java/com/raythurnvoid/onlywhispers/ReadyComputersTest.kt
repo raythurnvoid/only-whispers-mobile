@@ -132,6 +132,44 @@ class ReadyComputersTest {
         assertTrue(refused)
     }
 
+    @Test fun preserveRefusalWhenThePreferredCheckTimesOut() {
+        for (error in listOf(UnknownPhoneException("Office"), LaptopException("busy"))) {
+            val computers = ReadyComputers(paired) {}
+            scope.launch { computers.refresh { if (it.selected) awaitCancellation() else throw error } }
+            var failure: Exception? = null
+            scope.launch {
+                try {
+                    computers.route(paired) { _, _ -> error("no recording") }
+                } catch (e: Exception) {
+                    failure = e
+                }
+            }
+            clock.idleFor(Duration.ofMillis(Laptop.DIRECT_MS))
+            assertSame("never use Google after a refusal", error, failure)
+        }
+    }
+
+    @Test fun allowTheOnlyAvailableComputerTheFullDialTime() {
+        scope.launch { ready.refresh { if (it.selected) path(it) else null } }
+        clock.idle()
+        var time = 0L
+        scope.launch { ready.route(paired) { route, _ -> time = route.timeout; "ok" } }
+        clock.idle()
+        assertEquals("no faster computer to reserve time for", Laptop.DIRECT_MS, time)
+    }
+
+    @Test fun longSpeechExpiresAnswersBeforeChecksResume() {
+        var state = 0
+        val computers = ReadyComputers(paired) { state = it }
+        var checks = 0
+        scope.launch { computers.refresh { if (++checks > 2) awaitCancellation() else path(it) } }
+        clock.idle()
+        assertEquals(R.string.computer_ready, state)
+        scope.launch { computers.route(paired) { _, start -> start(); delay(60_000); "ok" } }
+        clock.idleFor(Duration.ofMinutes(1))
+        assertEquals("expired answers cannot show ready", R.string.checking, state)
+    }
+
     @Test fun refreshReplacesAnOldAnswerAndLosingTheNetworkCancelsTheDial() {
         var checks = 0
         val used = mutableListOf<String>()

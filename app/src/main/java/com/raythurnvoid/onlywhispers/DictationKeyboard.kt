@@ -353,8 +353,11 @@ class DictationKeyboard : InputMethodService() {
             show(Step.CHECKING)
             val text = coroutineScope {
                 connect(this@DictationKeyboard, pairing, laptops, { cancelled }) { laptop ->
+                    val hidden = !isInputViewShown
+                    val checked = ReadyService.current
                     waitForKeyboard()
-                    target = laptop
+                    if (checked != null && checked !== ReadyService.current) throw NoAnswerException()
+                    target = if (hidden) laptop.current(pairing.laptops()) else laptop
                     record(this)
                 } ?: googleSpeech()
             }

@@ -21,6 +21,7 @@ internal class ReadyComputers(val laptops: List<PairedLaptop>, private val repor
     lateinit var endpoint: Endpoint
     private class Answer(val path: KeyboardPath?, val error: Exception? = null) {
         val time = SystemClock.elapsedRealtime()
+        val fresh get() = SystemClock.elapsedRealtime() - time <= MAX_AGE_MS
     }
 
     private val answers = MutableStateFlow<Map<String, Answer>?>(emptyMap())
@@ -37,10 +38,14 @@ internal class ReadyComputers(val laptops: List<PairedLaptop>, private val repor
     }
 
     private fun update(id: String, answer: Answer) {
-        val results = (answers.value ?: return) + (id to answer)
-        answers.value = results
+        answers.value = (answers.value ?: return) + (id to answer)
+        showStatus()
+    }
+
+    private fun showStatus() {
+        val results = answers.value?.values?.filter { it.fresh } ?: return
         report(when {
-            results.values.any { it.path != null } -> R.string.computer_ready
+            results.any { it.path != null } -> R.string.computer_ready
             results.size == laptops.size -> R.string.none_ready
             else -> R.string.checking
         })
@@ -50,6 +55,7 @@ internal class ReadyComputers(val laptops: List<PairedLaptop>, private val repor
         try {
             speaking.collectLatest { busy ->
                 if (!busy) coroutineScope {
+                    showStatus()
                     for (pc in laptops) launch {
                         while (isActive) {
                             val previous = answers.value?.get(pc.id)
@@ -85,9 +91,14 @@ internal class ReadyComputers(val laptops: List<PairedLaptop>, private val repor
             val results = withTimeoutOrNull(deadline - SystemClock.elapsedRealtime()) {
                 answers.map { map ->
                     if (map == null) throw NoAnswerException()
-                    ids.map { id -> map[id]?.takeIf { SystemClock.elapsedRealtime() - it.time <= MAX_AGE_MS } }
+                    ids.map { id -> map[id]?.takeIf { it.fresh } }
                 }.first { list -> null !in list || list.any { it?.path != null } || list.first()?.error != null }
-            } ?: return null
+            } ?: run {
+                // A slow preferred computer must not turn another computer's refusal into Google speech.
+                val latest = answers.value ?: throw NoAnswerException()
+                ids.firstNotNullOfOrNull { latest[it]?.takeIf { it.fresh }?.error }?.let { throw it }
+                return null
+            }
             val first = results.filterNotNull().firstOrNull { it.error != null || it.path != null } ?: return null
             first.error?.let { throw it }
             val path = first.path ?: return null
@@ -95,7 +106,8 @@ internal class ReadyComputers(val laptops: List<PairedLaptop>, private val repor
             // A computer may have gone away since its check. Bound only the new dial, never speech.
             val remaining = deadline - SystemClock.elapsedRealtime()
             if (remaining <= 0) return null
-            val dial = KeyboardPath(path.computer, path.address, if (ids.isEmpty()) remaining else minOf(remaining, 1_000))
+            val alternative = results.count { it == null || it.path != null } > 1
+            val dial = KeyboardPath(path.computer, path.address, if (alternative) minOf(remaining, 1_000) else remaining)
             users.value++
             try {
                 use(dial) {
