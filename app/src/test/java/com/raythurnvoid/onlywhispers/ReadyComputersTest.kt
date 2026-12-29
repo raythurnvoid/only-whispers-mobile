@@ -394,6 +394,23 @@ class ReadyComputersTest {
         assertNull(ready.replacement())
     }
 
+    @Test fun openingTheKeyboardRechecksAnOldFailure() {
+        var path: KeyboardPath? = null
+        var checks = 0
+        scope.launch { ready.refresh { checks++; delay(100); path } }
+        clock.idleFor(Duration.ofMillis(100))
+        assertEquals(ReadyComputers.State.DISCONNECTED, ready.state(studio.id))
+        path = path(studio)
+        ready.recheck()
+        var text: String? = null
+        scope.launch { text = ready.route(paired) { _, _ -> "ok" } }
+        clock.idleFor(Duration.ofMillis(100))
+        assertEquals("the tap waits for the new check", "ok", text)
+        ready.recheck()
+        clock.idleFor(Duration.ofMillis(100))
+        assertEquals("a ready computer needs no new check", 4, checks)
+    }
+
     @Test fun selectingTheSameComputerAgainRechecksItsOldFailure() {
         val owner = Robolectric.buildService(ReadyService::class.java).create()
         val service = owner.get()

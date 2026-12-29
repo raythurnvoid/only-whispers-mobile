@@ -85,7 +85,9 @@ class DictationKeyboard : InputMethodService() {
     private val pairing by lazy { Pairing(this) }
     private var laptops = emptyList<PairedLaptop>()
     private val connect: suspend (DictationKeyboard, Pairing, List<PairedLaptop>, () -> Boolean,
-        suspend (PairedLaptop) -> ReceiveChannel<ByteArray>) -> String? = Laptop.Companion::keyboard
+        suspend (PairedLaptop) -> ReceiveChannel<ByteArray>) -> String? = { keyboard, pairing, laptops, cancelled, start ->
+            Laptop.keyboard(keyboard, pairing, laptops, cancelled, keyboard::mark, start)
+        }
     private var picker: ListPopupWindow? = null
     private var target: PairedLaptop? = null
     private var google: GoogleSpeech? = null

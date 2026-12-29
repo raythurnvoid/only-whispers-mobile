@@ -55,6 +55,13 @@ internal class ReadyComputers(private var paired: List<PairedLaptop>, private va
         showStatus()
     }
 
+    /** maranza-type opened. When no computer was ready, an old failure must not answer the next tap. */
+    fun recheck() {
+        if (laptops.any { state(it.id) == State.READY } || answers.value == null) return
+        answers.value = emptyMap()
+        showStatus()
+    }
+
     enum class State { READY, CHECKING, REFUSED, DISCONNECTED }
 
     fun laptopsForMenu() = paired.map { ComputerChoice(it, state(it.id)) }

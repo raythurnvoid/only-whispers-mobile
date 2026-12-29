@@ -83,6 +83,12 @@ any speech goes online. If Google speech is missing or the
 language is unavailable, connect a computer or check Google's speech settings.
 Google results go to the text field only. They never become a recording in Home.
 
+## Use it from maranza-type
+
+The [maranza-type](https://github.com/raythurnvoid/maranza-type) keyboard can send speech
+to your computer through this app. It stays open while you speak. Its microphone key opens
+this voice keyboard only when no computer answers. No other app can use this connection.
+
 ## Where your data goes
 
 Pair only a phone you trust. Desktop 0.1.83 also gives previously paired phones access

@@ -32,6 +32,12 @@
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
 
+        <!-- Only for the maranza-type keyboard. The service checks its signing certificate at each call. -->
+        <service
+            android:name=".VoiceService"
+            android:exported="true"
+            tools:ignore="ExportedService" />
+
         <service
             android:name=".DictationKeyboard"
             android:exported="true"

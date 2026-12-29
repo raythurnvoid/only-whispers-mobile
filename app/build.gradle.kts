@@ -12,8 +12,8 @@ android {
         // 29 is the first version with a theme for light and dark.
         minSdk = 29
         targetSdk = 37
-        versionCode = 16
-        versionName = "0.5.7"
+        versionCode = 17
+        versionName = "0.5.8"
         if (project.hasProperty("madeUpSound")) {
             applicationIdSuffix = ".isolated"
             versionNameSuffix = "-made-up-sound"
@@ -26,6 +26,7 @@ android {
             ndk { abiFilters += if (project.hasProperty("emulator")) "x86_64" else "arm64-v8a" }
         }
     }
+    buildFeatures.aidl = true
     // Build with -PmadeUpSound for a test build that plays a made-up sentence. It cannot use the microphone.
     val sound = if (project.hasProperty("madeUpSound")) "madeUpSound" else "microphone"
     sourceSets["main"].kotlin.srcDir("src/$sound/java")

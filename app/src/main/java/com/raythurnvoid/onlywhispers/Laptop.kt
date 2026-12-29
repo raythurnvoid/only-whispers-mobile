@@ -361,24 +361,25 @@ class Laptop private constructor(
 
         /** The receiver allows one stream. Even a ready computer needs a new connection. */
         internal suspend fun keyboard(
-            context: DictationKeyboard,
+            context: Context,
             pairing: Pairing,
             laptops: List<PairedLaptop>,
             cancelled: () -> Boolean,
+            mark: (String) -> Unit = {},
             start: suspend (PairedLaptop) -> ReceiveChannel<ByteArray>,
         ): String? {
             if (laptops.isEmpty()) return null
             suspend fun Endpoint.speak(path: KeyboardPath, stopChecks: suspend () -> Unit): String? {
-                context.mark("dial")
+                mark("dial")
                 val laptop = dial(path) ?: return null
-                context.mark("connected")
+                mark("connected")
                 var started = false
                 try {
                     currentCoroutineContext().ensureActive()
                     path.computer.current(pairing.laptops())
-                    context.mark("stream")
+                    mark("stream")
                     return laptop.dictate({
-                        context.mark("header")
+                        mark("header")
                         currentCoroutineContext().ensureActive()
                         stopChecks()
                         val current = path.computer.current(pairing.laptops())

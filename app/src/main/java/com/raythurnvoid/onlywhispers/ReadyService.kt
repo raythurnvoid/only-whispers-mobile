@@ -53,6 +53,7 @@ class ReadyService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == "stop" || !Microphone.real) {
+            if (intent?.action == "stop") state(this).edit().putBoolean(STOPPED, true).apply()
             stopSelf()
         } else if (running == null) {
             val manager = getSystemService(NotificationManager::class.java)
@@ -153,6 +154,7 @@ class ReadyService : Service() {
 
     internal companion object {
         private const val CHANNEL = "keyboard"
+        private const val STOPPED = "stopped"
         private var running: ReadyService? = null
         val status = MutableStateFlow(0)
         val choices = MutableStateFlow<List<ComputerChoice>>(emptyList())
@@ -160,6 +162,7 @@ class ReadyService : Service() {
 
         fun start(context: Context): Boolean {
             if (running != null || !Microphone.real || !context.localNetworkAllowed()) return false
+            state(context).edit().putBoolean(STOPPED, false).apply()
             status.value = 0
             return try {
                 context.startForegroundService(Intent(context, ReadyService::class.java))
@@ -169,6 +172,14 @@ class ReadyService : Service() {
                 false
             }
         }
+
+        /** maranza-type opened. Unlike a tap on the microphone, this must not undo a Stop in the notification. */
+        fun prepare(context: Context) {
+            current?.recheck()
+            if (!state(context).getBoolean(STOPPED, false) && Pairing(context).laptops().isNotEmpty()) start(context)
+        }
+
+        private fun state(context: Context) = context.getSharedPreferences("ready", MODE_PRIVATE)
 
         fun computers(laptops: List<PairedLaptop>): ReadyComputers? {
             val service = running ?: return null
