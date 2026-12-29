@@ -14,12 +14,15 @@ import android.speech.RecognitionService
 import android.speech.RecognitionSupport
 import android.speech.SpeechRecognizer
 import android.text.InputType
+import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
 import android.widget.ListPopupWindow
 import android.widget.TextView
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
 import computer.iroh.EndpointAddr
 import computer.iroh.EndpointTicket
 import computer.iroh.SecretKey
@@ -44,6 +47,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.annotation.RealObject
+import org.robolectric.shadows.ShadowApplication
 import org.robolectric.shadows.ShadowSpeechRecognizer
 import org.robolectric.util.ReflectionHelpers
 import java.time.Duration
@@ -238,12 +242,60 @@ class KeyboardPickerTest {
         pending.complete(KeyboardPath(office, office.address, 500))
         clock.idle()
         assertTrue("newly connected row updates while open", list.adapter.isEnabled(1))
-        keyboard.onKeyDown(android.view.KeyEvent.KEYCODE_BACK, android.view.KeyEvent(0, android.view.KeyEvent.KEYCODE_BACK))
+        val menu = popup
+        val keys = KeyEvent.DispatcherState()
+        assertTrue(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK).dispatch(keyboard, keys, keyboard))
+        KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK).dispatch(keyboard, keys, keyboard)
+        assertFalse(menu.isShowing)
         assertEquals("Listening", status)
         assertTrue(discards.isEmpty())
         tap(R.id.computer)
         tap(R.id.stop)
         assertEquals(listOf("Finished"), inserts)
+    }
+
+    @Test fun windowBackDismissesOnlyTheListOrRestartQuestion() {
+        ShadowApplication.setEnableOnBackInvokedCallback(true)
+        open()
+        checksForMenu()
+        val connection = keyboard.currentInputConnection
+        // The test keyboard window keeps its callbacks until Android attaches a host.
+        val callbacks = ReflectionHelpers.getField<List<android.util.Pair<OnBackInvokedCallback, Int>>>(
+            keyboard.window.onBackInvokedDispatcher, "mCallbacks")
+        val original = callbacks.toList()
+        fun dismissWithBack() {
+            val menu = popup
+            assertTrue(menu.isShowing)
+            val back = callbacks.singleOrNull { it.second == OnBackInvokedDispatcher.PRIORITY_OVERLAY }
+            assertNotNull("The keyboard window must handle Back while the list is open", back)
+            back!!.first.onBackInvoked()
+            clock.idle()
+            assertFalse(menu.isShowing)
+            assertEquals(original, callbacks)
+            assertSame(connection, keyboard.currentInputConnection)
+        }
+        tap(R.id.computer)
+        dismissWithBack()
+        finish(0, studio)
+        assertEquals("no mic until the new check answers", 0, starts)
+        finish(1, studio)
+        for (confirm in listOf(false, true)) {
+            tap(R.id.computer)
+            if (confirm) {
+                row(1)
+                assertEquals(keyboard.getString(R.string.keep_recording), list.getItemAtPosition(0))
+            }
+            dismissWithBack()
+            assertEquals("Listening", status)
+            assertEquals(2, checks.size)
+            assertEquals(1, starts)
+            assertTrue(discards.isEmpty())
+            assertTrue(inserts.isEmpty())
+        }
+        tap(R.id.computer)
+        tap(R.id.cancel)
+        assertEquals(original, callbacks)
+        assertEquals(listOf(true), discards)
     }
 
     @Test fun reconnectDuringLongSpeechAllowsConfirmedRestart() {

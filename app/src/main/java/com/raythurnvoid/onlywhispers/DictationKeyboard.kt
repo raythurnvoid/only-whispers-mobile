@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.inputmethodservice.InputMethodService
+import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
 import android.text.InputType
@@ -20,6 +21,8 @@ import android.widget.ListPopupWindow
 import android.widget.PopupWindow
 import android.widget.TextView
 import android.widget.Toast
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -32,6 +35,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.launch
 import java.io.FileDescriptor
 import java.io.PrintWriter
@@ -351,7 +355,7 @@ class DictationKeyboard : InputMethodService() {
             } else choose(pc, restart = false)
         }
         val ready = ReadyService.current
-        ready?.picking?.value = true
+        var unregisterBack: (() -> Unit)? = null
         val updates = scope.launch {
             ReadyService.choices.combine(ReadyService.status) { choices, status ->
                 choices.ifEmpty {
@@ -362,7 +366,7 @@ class DictationKeyboard : InputMethodService() {
                     }
                     pairing.laptops().map { ComputerChoice(it, state) }
                 }
-            }.collect { rows ->
+            }.takeWhile { picker === popup }.collect { rows ->
                 confirm = null
                 if (rows.isEmpty()) return@collect popup.dismiss()
                 val labels = rows.map { (pc, state) ->
@@ -384,9 +388,18 @@ class DictationKeyboard : InputMethodService() {
                         }
                 })
                 popup.show()
+                ready?.picking?.value = true
+                // Android can hide the keyboard before onKeyDown sees Back.
+                if (Build.VERSION.SDK_INT >= 33 && unregisterBack == null) {
+                    val dispatcher = window.onBackInvokedDispatcher
+                    val back = OnBackInvokedCallback { popup.dismiss() }
+                    dispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_OVERLAY, back)
+                    unregisterBack = { dispatcher.unregisterOnBackInvokedCallback(back) }
+                }
             }
         }
         popup.setOnDismissListener {
+            unregisterBack?.invoke()
             ready?.picking?.value = false
             updates.cancel()
             if (picker === popup) {
