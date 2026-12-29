@@ -345,7 +345,7 @@ class DictationKeyboard : InputMethodService() {
             if (step == Step.LISTENING && pc.id != target?.id) {
                 confirm = pc
                 since = SystemClock.elapsedRealtime()
-                popup.setAdapter(ArrayAdapter(this, R.layout.computer_choice,
+                popup.setAdapter(ArrayAdapter(this, R.layout.computer_choice, R.id.computer_label,
                     listOf(getString(R.string.keep_recording), getString(R.string.restart_on, pc.label))))
                 popup.show()
             } else choose(pc, restart = false)
@@ -373,7 +373,7 @@ class DictationKeyboard : InputMethodService() {
                         ReadyComputers.State.REFUSED -> getString(R.string.computer_refused, pc.label)
                     }
                 }
-                popup.setAdapter(object : ArrayAdapter<String>(this@DictationKeyboard, R.layout.computer_choice, labels) {
+                popup.setAdapter(object : ArrayAdapter<String>(this@DictationKeyboard, R.layout.computer_choice, R.id.computer_label, labels) {
                     override fun areAllItemsEnabled() = false
                     override fun isEnabled(position: Int) = rows[position].state == ReadyComputers.State.READY
                     override fun getView(position: Int, convert: View?, parent: ViewGroup) =

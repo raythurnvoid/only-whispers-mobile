@@ -89,6 +89,7 @@ class ReadyComputersTest {
         assertTrue(ready.matches(switched))
         assertFalse(ready.matches(listOf(office)))
         assertFalse(ready.matches(listOf(office, studio.copy(tailscale = "100.72.1.1:42158"))))
+        var afterMiss: ReadyComputers.State? = null
         val job = scope.launch {
             val text = ready.route(switched) { route, _ ->
                 sent += route.computer.name
@@ -98,7 +99,7 @@ class ReadyComputersTest {
                 } else "ok"
             }
             assertEquals("ok", text)
-            assertEquals("verify a missed dial before marking it offline", ReadyComputers.State.CHECKING, ready.state(office.id))
+            afterMiss = ready.state(office.id)
             try {
                 ready.route(switched) { route, start ->
                     start()
@@ -110,6 +111,7 @@ class ReadyComputersTest {
         }
         clock.idle()
         assertTrue(job.isCompleted && !job.isCancelled)
+        assertEquals("verify a missed dial before marking it offline", ReadyComputers.State.CHECKING, afterMiss)
         assertEquals("discard a failed route", listOf("Office", "Studio", "Studio"), sent)
     }
 
