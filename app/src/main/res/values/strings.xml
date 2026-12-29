@@ -9,6 +9,15 @@
     <string name="starting">Starting…</string>
     <string name="listening">Listening</string>
     <string name="checking">Checking computers…</string>
+    <string name="ready_option">Keep computers ready\n%1$s</string>
+    <string name="ready_hint">Check in the background while unlocked. Uses more battery. Allow notifications for a Stop button.</string>
+    <string name="ready_title">Voice keyboard checks</string>
+    <string name="ready_notice">Checks paired computers while unlocked. No microphone use.</string>
+    <string name="computer_ready">Computer ready. Wait for Listening to speak.</string>
+    <string name="none_ready">No computer ready yet.</string>
+    <string name="ready_paused">Paused while locked or screen off.</string>
+    <string name="ready_offline">Waiting for a network.</string>
+    <string name="ready_failed">Could not start computer checks. Try again.</string>
     <string name="checking_google">Checking Google speech…</string>
     <string name="google_local">Google on device</string>
     <string name="google_regular">Google speech</string>

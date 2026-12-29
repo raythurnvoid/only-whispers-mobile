@@ -313,7 +313,51 @@ class Laptop private constructor(
         suspend fun connect(context: Context, phoneKey: SecretKey, laptops: List<PairedLaptop>): Laptop =
             connect(context, phoneKey, laptops, DICTATION)
 
-        /** One phone endpoint for the whole search. Each receiver allows one stream per connection. */
+        private suspend fun keyboardEndpoint(context: Context, pairing: Pairing, laptops: List<PairedLaptop>): Endpoint {
+            IrohAndroid.installAndroidContext(context.applicationContext)
+            val relays = RelayMap.empty()
+            laptops.mapNotNull { it.address.relayUrl() }.distinct().forEach { relays.insert(RelayConfig(it)) }
+            return bind(pairing.phoneKey(), relays)
+        }
+
+        private suspend fun Endpoint.dial(path: KeyboardPath): Laptop? = try {
+            val link = withTimeoutOrNull(path.timeout) { connect(path.address, DICTATION.toByteArray()) }
+            link?.let { Laptop(path.computer, null, it) }
+        } catch (_: IrohException) {
+            null
+        }
+
+        private suspend fun Endpoint.probe(path: KeyboardPath): Boolean {
+            val check = dial(path) ?: return false
+            try {
+                check.checkVersion()
+                return true
+            } catch (error: Exception) {
+                // Desktop 0.1.80 understands dictation but rejects libraryInfo.
+                return when (val reason = check.libraryError(error)) {
+                    is LaptopException -> if (reason.code == "update") true else throw reason
+                    is IrohException, is NoAnswerException -> false
+                    else -> throw reason
+                }
+            } finally {
+                check.close()
+            }
+        }
+
+        internal suspend fun prepare(context: Context, ready: ReadyComputers) {
+            val endpoint = keyboardEndpoint(context, Pairing(context), ready.laptops)
+            try {
+                ready.endpoint = endpoint
+                ready.refresh { pc ->
+                    keyboardRoute(listOf(pc), LaptopFinder::find, { Tailscale.available(context, it) },
+                        { endpoint.probe(it) }) { path, _ -> path }
+                }
+            } finally {
+                shutdown(endpoint)
+            }
+        }
+
+        /** The receiver allows one stream. Even a ready computer needs a new connection. */
         internal suspend fun keyboard(
             context: Context,
             pairing: Pairing,
@@ -322,52 +366,33 @@ class Laptop private constructor(
             start: suspend (PairedLaptop) -> ReceiveChannel<ByteArray>,
         ): String? {
             if (laptops.isEmpty()) return null
-            IrohAndroid.installAndroidContext(context.applicationContext)
-            val relays = RelayMap.empty()
-            laptops.mapNotNull { it.address.relayUrl() }.distinct().forEach { relays.insert(RelayConfig(it)) }
-            val endpoint = bind(pairing.phoneKey(), relays)
-            suspend fun dial(path: KeyboardPath): Laptop? = try {
-                val connection = withTimeoutOrNull(path.timeout) { endpoint.connect(path.address, DICTATION.toByteArray()) }
-                connection?.let { Laptop(path.computer, null, it) }
-            } catch (_: IrohException) {
-                null
-            }
-            try {
-                return keyboardRoute(laptops, LaptopFinder::find, { Tailscale.available(context, it) }, probe = { path ->
-                    val check = dial(path) ?: return@keyboardRoute false
-                    try {
-                        check.checkVersion()
-                        true
-                    } catch (error: Exception) {
-                        // Desktop 0.1.80 understands dictation but rejects libraryInfo.
-                        when (val reason = check.libraryError(error)) {
-                            is LaptopException -> if (reason.code == "update") true else throw reason
-                            is IrohException, is NoAnswerException -> false
-                            else -> throw reason
-                        }
-                    } finally {
-                        check.close()
-                    }
-                }) { path, stopChecks ->
-                    val laptop = dial(path) ?: return@keyboardRoute null
-                    var started = false
-                    try {
+            suspend fun Endpoint.speak(path: KeyboardPath, stopChecks: suspend () -> Unit): String? {
+                val laptop = dial(path) ?: return null
+                var started = false
+                try {
+                    currentCoroutineContext().ensureActive()
+                    path.computer.current(pairing.laptops())
+                    return laptop.dictate({
                         currentCoroutineContext().ensureActive()
-                        path.computer.current(pairing.laptops())
-                        laptop.dictate({
-                            currentCoroutineContext().ensureActive()
-                            stopChecks()
-                            val current = path.computer.current(pairing.laptops())
-                            started = true
-                            start(current)
-                        }, false, pairing)
-                    } catch (error: Exception) {
-                        if (started || error !is LostSoundException && error !is IrohException) throw error
-                        null
-                    } finally {
-                        laptop.close(cancelled = cancelled() || !started)
-                    }
+                        stopChecks()
+                        val current = path.computer.current(pairing.laptops())
+                        started = true
+                        start(current)
+                    }, false, pairing)
+                } catch (error: Exception) {
+                    if (started || error !is LostSoundException && error !is IrohException) throw error
+                    return null
+                } finally {
+                    laptop.close(cancelled = cancelled() || !started)
                 }
+            }
+            val ready = ReadyService.computers(laptops)
+            if (ready != null) return ready.route(laptops) { path, stop -> ready.endpoint.speak(path, stop) }
+            if (ReadyService.status.value == R.string.ready_offline) return null
+            val endpoint = keyboardEndpoint(context, pairing, laptops)
+            try {
+                return keyboardRoute(laptops, LaptopFinder::find, { Tailscale.available(context, it) },
+                    { endpoint.probe(it) }) { path, stop -> endpoint.speak(path, stop) }
             } finally {
                 shutdown(endpoint)
             }

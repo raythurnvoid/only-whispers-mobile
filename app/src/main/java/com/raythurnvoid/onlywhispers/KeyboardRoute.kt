@@ -9,13 +9,13 @@ import kotlinx.coroutines.supervisorScope
 internal class KeyboardPath(val computer: PairedLaptop, val address: EndpointAddr, val timeout: Long)
 
 /** A check never holds an open stream. Only the chosen computer gets a dictation. */
-internal suspend fun keyboardRoute(
+internal suspend fun <T> keyboardRoute(
     laptops: List<PairedLaptop>,
     find: suspend (List<String>) -> Map<String, String>,
     vpn: (String) -> Boolean,
     probe: suspend (KeyboardPath) -> Boolean,
-    use: suspend (KeyboardPath, suspend () -> Unit) -> String?,
-): String? = supervisorScope {
+    use: suspend (KeyboardPath, suspend () -> Unit) -> T?,
+): T? = supervisorScope {
     val ordered = laptops.sortedByDescending { it.selected }
     val ids = ordered.map { it.id }
     val found = find(ids)

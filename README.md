@@ -58,6 +58,20 @@ routes and Tailscale when available. If it cannot connect, the phone tries your 
 paired computers. The screen shows which computer it uses. Your preference stays the same.
 To check one computer on its own, tap its name in the app’s list.
 
+## Start the keyboard faster
+
+After pairing, turn on **Keep computers ready** in **Keyboard setup**. This uses
+more battery. While the phone is awake and unlocked, Only Whispers checks paired
+computers in parallel. Checks use no microphone. They pause when the screen goes off.
+
+On a mic tap, the keyboard uses your preferred computer if ready. It can use
+another ready one while the first is still connecting. If none answers promptly,
+it tries Google speech. Wait for **Listening** before speaking.
+
+Turn checks off in **Keyboard setup** or tap **Stop** in the notification.
+Notifications are optional. If Android stops the service or you restart the
+phone, turn checks on again.
+
 ## Google speech in the keyboard
 
 If no computer connects, even before pairing, the keyboard looks for Google's system

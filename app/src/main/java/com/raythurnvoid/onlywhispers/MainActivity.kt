@@ -28,6 +28,7 @@ import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.RadioButton
 import android.widget.TextView
+import android.widget.Toast
 import com.google.zxing.client.android.Intents
 import com.journeyapps.barcodescanner.ScanIntentResult
 import com.journeyapps.barcodescanner.ScanOptions
@@ -71,6 +72,32 @@ class MainActivity : Activity() {
         findViewById<View>(R.id.keyboard_setup).setOnClickListener {
             keyboardSetup = true
             showPage()
+        }
+        val ready = findViewById<CheckBox>(R.id.keep_ready)
+        ready.setOnClickListener {
+            if (!ready.isChecked) {
+                stopService(Intent(this, ReadyService::class.java))
+                return@setOnClickListener
+            }
+            ready.isChecked = false
+            try {
+                startForegroundService(Intent(this, ReadyService::class.java))
+            } catch (_: RuntimeException) {
+                Toast.makeText(this, R.string.ready_failed, Toast.LENGTH_LONG).show()
+                return@setOnClickListener
+            }
+            val settings = getSharedPreferences("keyboard", MODE_PRIVATE)
+            if (Build.VERSION.SDK_INT >= 33 && !allowed(Manifest.permission.POST_NOTIFICATIONS) &&
+                !settings.getBoolean("asked_notifications", false)) {
+                settings.edit().putBoolean("asked_notifications", true).apply()
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), NOTIFY)
+            }
+        }
+        scope.launch {
+            ReadyService.status.collect { state ->
+                ready.isChecked = state != 0
+                ready.text = getString(R.string.ready_option, getString(if (state == 0) R.string.ready_hint else state))
+            }
         }
         if (Build.VERSION.SDK_INT >= 33) {
             onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT) {
@@ -168,6 +195,7 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == NOTIFY) return
         if (requestCode == RECORD) {
             home.recordPermission(allowed(Manifest.permission.RECORD_AUDIO))
             return
@@ -242,6 +270,7 @@ class MainActivity : Activity() {
         findViewById<View>(R.id.one).visibility = if (isList) View.GONE else View.VISIBLE
         findViewById<View>(R.id.add).show(!keyboardSetup && laptops.isNotEmpty() && localNetworkAllowed())
         findViewById<View>(R.id.keyboard_setup).show(!keyboardSetup)
+        findViewById<View>(R.id.keep_ready).show(keyboardSetup && Microphone.real && laptops.isNotEmpty() && localNetworkAllowed())
         findViewById<CheckBox>(R.id.google_online).apply {
             show(keyboardSetup && Microphone.real)
             val settings = getSharedPreferences("keyboard", MODE_PRIVATE)
@@ -527,5 +556,6 @@ class MainActivity : Activity() {
         const val NEAR = 2
         const val RECORD = 3
         const val IMPORT = 4
+        const val NOTIFY = 5
     }
 }
