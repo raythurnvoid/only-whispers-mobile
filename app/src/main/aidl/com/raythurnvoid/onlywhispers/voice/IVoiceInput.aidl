@@ -2,6 +2,7 @@
 package com.raythurnvoid.onlywhispers.voice;
 
 import com.raythurnvoid.onlywhispers.voice.IVoiceInputCallback;
+import android.os.Bundle;
 
 /**
  * For the maranza-type keyboard. The keyboard records, Only Whispers sends the sound to the computer.
@@ -14,4 +15,8 @@ interface IVoiceInput {
     void start(IVoiceInputCallback callback);
     /** The computer throws the sound and the text away. No more calls follow. */
     void cancel();
+    /** Display names in priority order and a revision for this list. No pairing details. */
+    Bundle computers();
+    /** Positions in the list above, first choice first. Applies to the next dictation. */
+    boolean setComputerOrder(String revision, in int[] order);
 }

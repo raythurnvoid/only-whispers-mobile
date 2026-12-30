@@ -14,9 +14,10 @@ internal suspend fun <T> keyboardRoute(
     find: suspend (List<String>) -> Map<String, String>,
     vpn: (String) -> Boolean,
     probe: suspend (KeyboardPath) -> Boolean,
+    useVoiceOrder: Boolean = false,
     use: suspend (KeyboardPath, suspend () -> Unit) -> T?,
 ): T? = supervisorScope {
-    val ordered = laptops.sortedByDescending { it.keyboard }
+    val ordered = if (useVoiceOrder) laptops.voiceOrder() else laptops.sortedByDescending { it.keyboard }
     val ids = ordered.map { it.id }
     val found = find(ids)
 

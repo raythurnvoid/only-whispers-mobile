@@ -51,6 +51,24 @@ class ReadyComputersTest {
         clock.idle()
     }
 
+    @Test fun voicePriorityWinsOverReplyOrderAndSkipsOfflineComputers() {
+        val desk = pc("Desk", false)
+        val list = listOf(studio.copy(voiceRank = 2), desk.copy(voiceRank = 0), office.copy(voiceRank = 1))
+        val checks = ReadyComputers(list) {}
+        val sent = mutableListOf<String>()
+        scope.launch { checks.refresh { if (it.id == desk.id) null else path(it) } }
+        clock.idle()
+        scope.launch {
+            checks.route(list, useVoiceOrder = true) { route, start ->
+                start()
+                sent += route.computer.label
+                "ok"
+            }
+        }
+        clock.idle()
+        assertEquals(listOf("Office"), sent)
+    }
+
     @Test fun tapDuringCheckUsesVerifiedAlternativeWithoutWaitingForVpn() {
         val started = mutableListOf<String>()
         val sent = mutableListOf<String>()

@@ -12,8 +12,8 @@ android {
         // 29 is the first version with a theme for light and dark.
         minSdk = 29
         targetSdk = 37
-        versionCode = 17
-        versionName = "0.5.8"
+        versionCode = 18
+        versionName = "0.5.9"
         if (project.hasProperty("madeUpSound")) {
             applicationIdSuffix = ".isolated"
             versionNameSuffix = "-made-up-sound"

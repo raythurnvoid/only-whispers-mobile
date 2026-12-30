@@ -86,7 +86,7 @@ class DictationKeyboard : InputMethodService() {
     private var laptops = emptyList<PairedLaptop>()
     private val connect: suspend (DictationKeyboard, Pairing, List<PairedLaptop>, () -> Boolean,
         suspend (PairedLaptop) -> ReceiveChannel<ByteArray>) -> String? = { keyboard, pairing, laptops, cancelled, start ->
-            Laptop.keyboard(keyboard, pairing, laptops, cancelled, keyboard::mark, start)
+            Laptop.keyboard(keyboard, pairing, laptops, cancelled, mark = keyboard::mark, start = start)
         }
     private var picker: ListPopupWindow? = null
     private var target: PairedLaptop? = null

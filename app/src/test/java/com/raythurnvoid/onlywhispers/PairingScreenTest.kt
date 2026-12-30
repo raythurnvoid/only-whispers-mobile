@@ -28,6 +28,15 @@ import java.time.Duration
 class PairingScreenTest {
     private val activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
 
+    @Test fun keyboardOpensPairingAndBackReturnsToTheCaller() {
+        val request = android.content.Intent("com.raythurnvoid.onlywhispers.PAIR")
+        val host = Robolectric.buildActivity(MainActivity::class.java, request).setup().get()
+        val near = shadowOf(host).nextStartedActivityForResult.intent
+        assertEquals(NearActivity::class.java.name, near.component!!.className)
+        shadowOf(host).receiveResult(near, Activity.RESULT_CANCELED, null)
+        assertTrue(host.isFinishing)
+    }
+
     @Test fun scannerTimesOutAfterTwoMinutesAndReturnsToPairing() {
         val host = shadowOf(activity)
         val search = activity.findViewById<TextView>(R.id.main)

@@ -365,6 +365,7 @@ class Laptop private constructor(
             pairing: Pairing,
             laptops: List<PairedLaptop>,
             cancelled: () -> Boolean,
+            useVoiceOrder: Boolean = false,
             mark: (String) -> Unit = {},
             start: suspend (PairedLaptop) -> ReceiveChannel<ByteArray>,
         ): String? {
@@ -402,14 +403,14 @@ class Laptop private constructor(
                 pairing.laptops()
             } else laptops
             val ready = ReadyService.computers(saved)
-            if (ready != null) return ready.route(saved, deadline) { path, stop -> ready.endpoint.speak(path, stop) }
+            if (ready != null) return ready.route(saved, deadline, useVoiceOrder) { path, stop -> ready.endpoint.speak(path, stop) }
             if (ReadyService.status.value == R.string.ready_offline) return null
             if (ReadyService.status.value == R.string.ready_paused) throw NoAnswerException()
             if (saved.isEmpty()) return null
             val endpoint = keyboardEndpoint(context, pairing, saved)
             try {
                 return keyboardRoute(saved, LaptopFinder::find, { Tailscale.available(context, it) },
-                    { endpoint.probe(it) }) { path, stop -> endpoint.speak(path, stop) }
+                    { endpoint.probe(it) }, useVoiceOrder) { path, stop -> endpoint.speak(path, stop) }
             } finally {
                 shutdown(endpoint)
             }

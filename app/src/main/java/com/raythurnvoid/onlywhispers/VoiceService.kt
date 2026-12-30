@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Binder
+import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.os.RemoteException
 import android.text.InputType
@@ -29,7 +30,7 @@ class VoiceService : Service() {
     private val scope = MainScope()
     private val connect: suspend (Context, Pairing, List<PairedLaptop>, () -> Boolean,
         suspend (PairedLaptop) -> ReceiveChannel<ByteArray>) -> String? = { context, pairing, laptops, cancelled, start ->
-            Laptop.keyboard(context, pairing, laptops, cancelled, start = start)
+            Laptop.keyboard(context, pairing, laptops, cancelled, start = start, useVoiceOrder = true)
         }
     private val openPipe: () -> Pair<InputStream, ParcelFileDescriptor> = {
         val (read, write) = ParcelFileDescriptor.createPipe()
@@ -43,6 +44,25 @@ class VoiceService : Service() {
     private var work: Job? = null
 
     private val binder = object : IVoiceInput.Stub() {
+        private var menu = emptyList<PairedLaptop>()
+        private var revision: String? = null
+
+        @Synchronized override fun computers(): Bundle {
+            checkCaller()
+            menu = Pairing(this@VoiceService).laptops().voiceOrder()
+            revision = java.util.UUID.randomUUID().toString()
+            return Bundle().apply {
+                putString("revision", revision)
+                putStringArray("names", menu.map { it.label }.toTypedArray())
+            }
+        }
+
+        @Synchronized override fun setComputerOrder(revision: String, order: IntArray): Boolean {
+            checkCaller()
+            if (revision != this.revision) return false
+            return Pairing(this@VoiceService).setVoiceOrder(menu, order)
+        }
+
         override fun prepare() {
             checkCaller()
             scope.launch { ReadyService.prepare(this@VoiceService) }

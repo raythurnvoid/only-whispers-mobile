@@ -97,6 +97,8 @@ class VoiceServiceTest {
             assertThrows(SecurityException::class.java) { voice.start(callback) }
             assertThrows(SecurityException::class.java) { voice.prepare() }
             assertThrows(SecurityException::class.java) { voice.cancel() }
+            assertThrows(SecurityException::class.java) { voice.computers() }
+            assertThrows(SecurityException::class.java) { voice.setComputerOrder("", intArrayOf()) }
         }
         clock.idle()
         assertFalse("a stranger reached the computer", used)
@@ -105,6 +107,26 @@ class VoiceServiceTest {
         clock.idle()
         assertTrue(used)
         assertEquals(listOf("no computer"), calls)
+    }
+
+    @Test fun orderSurvivesReopeningAndRejectsAnOldList() {
+        caller()
+        val pairing = Pairing(app)
+        fun add(name: String) = pairing.add(PairedLaptop(name, EndpointTicket.fromAddr(
+            EndpointAddr(SecretKey.generate().public(), null, listOf("192.0.2.6:42158"))).toString()))
+        pairing.add(studio)
+        add("Office")
+        val menu = voice.computers()
+        assertArrayEquals(arrayOf("Studio", "Office"), menu.getStringArray("names"))
+        val revision = menu.getString("revision")!!
+        assertFalse(voice.setComputerOrder(revision, intArrayOf(1, 1)))
+        assertTrue(voice.setComputerOrder(revision, intArrayOf(1, 0)))
+        assertEquals(listOf("Office", "Studio"), Pairing(app).laptops().voiceOrder().map { it.label })
+        assertTrue(pairing.laptops().single { it.selected }.id == studio.id)
+        val old = voice.computers()
+        add("Desk")
+        assertFalse(voice.setComputerOrder(old.getString("revision")!!, intArrayOf(1, 0)))
+        assertArrayEquals(arrayOf("Office", "Studio", "Desk"), voice.computers().getStringArray("names"))
     }
 
     @Test fun sendsAllSoundInOrderAndReturnsTheTextUnchanged() {

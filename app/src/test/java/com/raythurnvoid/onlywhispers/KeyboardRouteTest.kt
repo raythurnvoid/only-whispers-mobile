@@ -48,6 +48,14 @@ class KeyboardRouteTest {
         assertEquals("a faster alternative cannot beat the preferred VPN", "Studio", route)
     }
 
+    @Test fun directVoiceRouteUsesSavedPriority() = runBlocking {
+        val list = listOf(studio.copy(voiceRank = 1), office.copy(voiceRank = 0))
+        val name = keyboardRoute(list, { emptyMap() }, { false }, { true }, useVoiceOrder = true) { path, _ ->
+            path.computer.label
+        }
+        assertEquals("Office", name)
+    }
+
     @Test fun noRetryOnceSpeechStarts() {
         for (error in listOf(LostSoundException(), NoTextException("Studio", true, true), LaptopException("busy"))) {
             var sends = 0

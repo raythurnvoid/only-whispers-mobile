@@ -23,6 +23,7 @@ data class PairedLaptop(
     val nickname: String = "",
     val tailscale: String? = null,
     val keyboard: Boolean = selected,
+    val voiceRank: Int? = null,
 ) {
     val address: EndpointAddr by lazy { EndpointTicket.fromString(ticket).endpointAddr() }
     val id: String by lazy { address.id().toString() }
@@ -34,15 +35,21 @@ data class PairedLaptop(
 
     fun toJson(): JSONObject = JSONObject().put("name", name).put("ticket", ticket)
         .put("selected", selected).put("keyboard", keyboard).put("nickname", nickname).put("tailscale", tailscale)
+        .put("voiceRank", voiceRank)
 
     companion object {
         internal fun fromJson(item: JSONObject, first: Boolean) = PairedLaptop(
             item.getString("name"), item.getString("ticket"), item.optBoolean("selected", first),
             item.optString("nickname"), Tailscale.endpoint(item.opt("tailscale")),
             item.optBoolean("keyboard", item.optBoolean("selected", first)),
+            item.optInt("voiceRank", -1).takeIf { it >= 0 },
         )
     }
 }
+
+// Until the user picks a priority in Maranza, keep the current keyboard choice.
+internal fun List<PairedLaptop>.voiceOrder() = if (any { it.voiceRank != null })
+    sortedBy { it.voiceRank ?: Int.MAX_VALUE } else sortedByDescending { it.keyboard }
 
 /** The laptop and the one-time code in a QR code, or null when it is not a QR code of Only Whispers. */
 fun readQrCode(text: String): Pair<PairedLaptop, String>? {
@@ -87,7 +94,8 @@ class Pairing(context: Context) {
     fun add(laptop: PairedLaptop) = synchronized(saved) {
         val list = laptops()
         val old = list.find { it.id == laptop.id }
-        val fresh = laptop.copy(selected = list.isEmpty() || old?.selected == true,
+        val rank = old?.voiceRank ?: list.mapNotNull { it.voiceRank }.maxOrNull()?.plus(1)
+        val fresh = laptop.copy(selected = list.isEmpty() || old?.selected == true, voiceRank = rank,
             keyboard = list.isEmpty() || old?.keyboard == true, nickname = old?.nickname.orEmpty())
         if (!save(listOf(fresh) + list.filter { it.id != laptop.id })) throw NotSavedException()
     }
@@ -99,6 +107,15 @@ class Pairing(context: Context) {
         val list = laptops()
         val laptop = list.find { it.id == id } ?: return
         if (laptop.tailscale != route) save(list.map { if (it === laptop) it.copy(tailscale = route) else it })
+    }
+
+    internal fun setVoiceOrder(expected: List<PairedLaptop>, order: IntArray): Boolean = synchronized(saved) {
+        val saved = laptops()
+        val current = saved.voiceOrder()
+        if (order.sorted() != current.indices.toList() || expected.size != current.size) return false
+        if (current.indices.any { current[it].id != expected[it].id || current[it].label != expected[it].label }) return false
+        val ranks = order.mapIndexed { rank, index -> current[index].id to rank }.toMap()
+        save(saved.map { it.copy(voiceRank = ranks.getValue(it.id)) })
     }
 
     fun putFirst(id: String) = synchronized(saved) {

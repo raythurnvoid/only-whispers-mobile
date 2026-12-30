@@ -40,7 +40,7 @@ internal class ReadyComputers(private var paired: List<PairedLaptop>, private va
 
     // Choosing or renaming a computer does not change its route.
     fun matches(paired: List<PairedLaptop>): Boolean = laptops.size == paired.size && laptops.all { old ->
-        paired.any { old.copy(name = it.name, nickname = it.nickname, selected = it.selected, keyboard = it.keyboard) == it }
+        paired.any { old.copy(name = it.name, nickname = it.nickname, selected = it.selected, keyboard = it.keyboard, voiceRank = it.voiceRank) == it }
     }
 
     fun changed(list: List<PairedLaptop>, manual: Boolean = false) {
@@ -141,6 +141,7 @@ internal class ReadyComputers(private var paired: List<PairedLaptop>, private va
     suspend fun route(
         paired: List<PairedLaptop>,
         deadline: Long = SystemClock.elapsedRealtime() + Laptop.DIRECT_MS,
+        useVoiceOrder: Boolean = false,
         use: suspend (KeyboardPath, suspend () -> Unit) -> String?,
     ): String? {
         val ids = paired.map { it.id }.toMutableSet()
@@ -149,11 +150,14 @@ internal class ReadyComputers(private var paired: List<PairedLaptop>, private va
             val results = withTimeoutOrNull(deadline - SystemClock.elapsedRealtime()) {
                 answers.map { map ->
                     if (map == null) throw NoAnswerException()
-                    // Retry in the same reply order as replacement(), even after a slow dial.
                     val order = linkedSetOf<String>()
-                    paired.firstOrNull { it.keyboard }?.let { order += it.id }
-                    order += map.keys
-                    order += ids
+                    if (useVoiceOrder && paired.any { it.voiceRank != null }) {
+                        paired.voiceOrder().mapTo(order) { it.id }
+                    } else {
+                        paired.firstOrNull { it.keyboard }?.let { order += it.id }
+                        order += map.keys
+                        order += ids
+                    }
                     order.filter { it in ids }.map { id -> map[id]?.takeIf { it.fresh } }
                 }.first { list -> null !in list || list.any { it?.path != null } || list.first()?.error != null }
             } ?: run {

@@ -51,6 +51,7 @@ class MainActivity : Activity() {
     private var picked: PickedFile? = null
     private var setup = false
     private var keyboardSetup = false
+    private var pairingFromKeyboard = false
     /** What the last search said, by the ID of the laptop. */
     private val isNear = mutableMapOf<String, Boolean>()
 
@@ -94,6 +95,24 @@ class MainActivity : Activity() {
             if (Build.VERSION.SDK_INT >= 30) measureKeyboard(insets.getInsets(WindowInsets.Type.ime()).bottom)
             page.onApplyWindowInsets(insets)
         }
+        if (savedInstanceState == null) openPairing(intent)
+        else pairingFromKeyboard = savedInstanceState.getBoolean("pairingFromKeyboard")
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean("pairingFromKeyboard", pairingFromKeyboard)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        openPairing(intent)
+    }
+
+    private fun openPairing(request: Intent) {
+        if (request.action != "com.raythurnvoid.onlywhispers.PAIR") return
+        pairingFromKeyboard = true
+        findLaptop()
     }
 
     /** The voice keyboard gets the height of the keyboard that the user opens in the try field. */
@@ -105,6 +124,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        if (isFinishing) return
         startChecks()
         if (setup) chooseComputer() else if (home.chosen == null) openHome()
     }
@@ -461,6 +481,11 @@ class MainActivity : Activity() {
             return
         }
         if (requestCode == NEAR) {
+            if (pairingFromKeyboard && resultCode != NearActivity.SCAN) {
+                if (resultCode == RESULT_OK) startChecks()
+                data?.getStringExtra(NearActivity.TEXT)?.let { android.widget.Toast.makeText(this, it, android.widget.Toast.LENGTH_SHORT).show() }
+                return finish()
+            }
             if (resultCode == RESULT_OK && !keyboardSetup && pairing.laptops().size == 1) {
                 setup = false // onResume opens the first computer.
             } else data?.getStringExtra(NearActivity.TEXT)?.let { showResult(it) }
@@ -470,7 +495,11 @@ class MainActivity : Activity() {
         if (data?.getBooleanExtra(Intents.Scan.MISSING_CAMERA_PERMISSION, false) == true)
             return showResult(getString(R.string.no_camera))
         // Null when the user went back.
-        val qrCode = ScanIntentResult.parseActivityResult(resultCode, data).contents ?: return
+        val qrCode = ScanIntentResult.parseActivityResult(resultCode, data).contents
+        if (qrCode == null) {
+            if (pairingFromKeyboard) finish()
+            return
+        }
         scanning = scope.launch { pair(qrCode) }
     }
 
@@ -481,6 +510,7 @@ class MainActivity : Activity() {
             val laptop = Laptop.pair(this, pairing.phoneKey(), scanned, code)
             pairing.add(laptop)
             startChecks()
+            if (pairingFromKeyboard) return finish()
             if (!keyboardSetup && pairing.laptops().size == 1) {
                 openHome()
             } else {
