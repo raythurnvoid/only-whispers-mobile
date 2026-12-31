@@ -1,6 +1,7 @@
 package com.raythurnvoid.onlywhispers
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.Dialog
@@ -16,9 +17,11 @@ import android.text.Spanned
 import android.text.TextWatcher
 import android.text.style.ImageSpan
 import android.text.style.TextAppearanceSpan
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
+import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
@@ -27,7 +30,9 @@ import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.ProgressBar
 import android.widget.RadioButton
+import android.widget.ScrollView
 import android.widget.TextView
+import androidx.core.view.ViewCompat
 import com.google.zxing.client.android.Intents
 import com.journeyapps.barcodescanner.ScanIntentResult
 import com.journeyapps.barcodescanner.ScanOptions
@@ -55,6 +60,8 @@ class MainActivity : Activity() {
     private var pairingFromKeyboard = false
     private var listFromKeyboard = false
     private var phoneRow: View? = null
+    /** The row under the finger. The list does not change until the finger lifts. */
+    private var dragged: View? = null
     /** What the last search said, by the ID of the laptop. */
     private val isNear = mutableMapOf<String, Boolean>()
 
@@ -235,8 +242,13 @@ class MainActivity : Activity() {
         if (!hasFocus && ::home.isInitialized) home.stopPlaying()
     }
 
+    /** A second finger must not tap or drag anything during a drag. */
+    override fun dispatchTouchEvent(event: MotionEvent) =
+        dragged != null && event.actionMasked == MotionEvent.ACTION_POINTER_DOWN || super.dispatchTouchEvent(event)
+
     /** The result is old when the user comes back. */
     override fun onStop() {
+        dragged = null
         home.leave()
         scanning?.cancel()
         testing?.cancel()
@@ -288,7 +300,7 @@ class MainActivity : Activity() {
     }
 
     private fun showPage() {
-        if (!setup) return
+        if (!setup || dragged != null) return
         val steps = steps()
         val laptops = pairing.laptops()
         val chosen = laptops.find { it.selected }
@@ -431,9 +443,11 @@ class MainActivity : Activity() {
         }
     }
 
+    @SuppressLint("AccessibilityFocus")
     private fun showLaptops(list: LinearLayout, laptops: List<PairedLaptop>) {
         val order = laptops.voiceOrder()
-        for (laptop in order) {
+        val ids = order.map { it.id }
+        for ((index, laptop) in order.withIndex()) {
             val row = layoutInflater.inflate(R.layout.laptop, list, false)
             row.findViewById<RadioButton>(R.id.status_space).text =
                 twoLines(laptop.label, state(laptop, nearby = false), R.drawable.away)
@@ -443,9 +457,80 @@ class MainActivity : Activity() {
                 setOnClickListener {
                     if (pairing.select(laptop.id)) openHome(manual = true) else showResult(getString(R.string.choice_failed))
                 }
+                for ((text, to) in listOf(R.string.move_up to index - 1, R.string.move_down to index + 1)) {
+                    if (to in ids.indices) ViewCompat.addAccessibilityAction(this, getString(text)) { _, _ ->
+                        move(ids, index, to)
+                        // The rows are new. Without this, a screen reader loses the computer that the user moves.
+                        list.getChildAt(to).findViewById<View>(R.id.name)
+                            .performAccessibilityAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null)
+                        true
+                    }
+                }
             }
-            menu(row.findViewById(R.id.menu), laptop, order)
+            row.findViewById<View>(R.id.drag).show(ids.size > 1)
+            letDrag(row, list, ids, index)
+            menu(row.findViewById(R.id.menu), laptop)
             list.addView(row)
+        }
+    }
+
+    private fun move(ids: List<String>, from: Int, to: Int) {
+        val moved = ids.toMutableList().apply { add(to, removeAt(from)) }
+        // The saved list can be newer than the page. A computer that is new in it goes last.
+        val order = pairing.laptops().voiceOrder()
+        val next = order.indices.sortedBy { i -> moved.indexOf(order[i].id).let { if (it < 0) ids.size else it } }
+        showResult(if (pairing.setVoiceOrder(order, next.toIntArray())) "" else getString(R.string.choice_failed))
+    }
+
+    /** The row follows the finger and the others make room. */
+    @SuppressLint("ClickableViewAccessibility")
+    private fun letDrag(row: View, list: LinearLayout, ids: List<String>, from: Int) {
+        val page = findViewById<ScrollView>(R.id.setup)
+        var to = from
+        var start = 0f
+        var finger = 0f
+        fun follow() {
+            row.translationY = (finger + page.scrollY - start).coerceIn(-row.top.toFloat(), (list.height - row.bottom).toFloat())
+            // Another row stays above this one while its middle is free.
+            val next = ids.indices.count { i ->
+                val other = list.getChildAt(i)
+                i != from && (other.top + other.bottom) / 2 < row.y + if (i > from) row.height else 0
+            }
+            if (next == to) return
+            to = next
+            for (i in ids.indices) if (i != from) list.getChildAt(i).animate().setDuration(150).translationY(when (i) {
+                in from..to -> -row.height.toFloat()
+                in to..from -> row.height.toFloat()
+                else -> 0f
+            })
+        }
+        fun scroll() {
+            if (dragged !== row) return
+            val top = IntArray(2).also(row::getLocationInWindow)[1] - IntArray(2).also(page::getLocationInWindow)[1]
+            val hidden = minOf(top, 0) + maxOf(top + row.height - page.height, 0)
+            val step = page.height / 100
+            page.scrollBy(0, hidden.coerceIn(-step, step))
+            follow()
+            row.postOnAnimation(::scroll)
+        }
+        row.findViewById<View>(R.id.drag).setOnTouchListener { _, event ->
+            finger = event.rawY
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                dragged = row
+                start = finger + page.scrollY
+                row.parent.requestDisallowInterceptTouchEvent(true)
+                row.setBackgroundResource(R.drawable.stone_panel)
+                row.translationZ = row.height / 10f
+                scroll()
+            } else if (dragged === row) {
+                if (event.actionMasked == MotionEvent.ACTION_MOVE) follow()
+                else {
+                    dragged = null
+                    // Android cancels the touch when it takes it for itself.
+                    if (event.actionMasked == MotionEvent.ACTION_UP && to != from) move(ids, from, to) else showPage()
+                }
+            }
+            true
         }
     }
 
@@ -463,21 +548,11 @@ class MainActivity : Activity() {
         },
     )
 
-    private fun menu(button: View, laptop: PairedLaptop, order: List<PairedLaptop>) {
+    private fun menu(button: View, laptop: PairedLaptop) {
         button.visibility = View.VISIBLE
         button.contentDescription = getString(R.string.menu, laptop.label)
         button.setOnClickListener {
             PopupMenu(this, button).run {
-                val from = order.indexOf(laptop)
-                fun move(text: Int, to: Int) {
-                    if (to in order.indices) menu.add(text).setOnMenuItemClickListener {
-                        val next = order.indices.toMutableList().apply { add(to, removeAt(from)) }
-                        showResult(if (pairing.setVoiceOrder(order, next.toIntArray())) "" else getString(R.string.choice_failed))
-                        true
-                    }
-                }
-                move(R.string.move_up, from - 1)
-                move(R.string.move_down, from + 1)
                 menu.add(R.string.nickname).setOnMenuItemClickListener {
                     val field = EditText(this@MainActivity, null, 0, R.style.PrivateField).apply {
                         setText(laptop.nickname)

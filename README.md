@@ -124,8 +124,7 @@ Without a computer and without that model, newer versions of Maranza open this v
 It uses Google speech and goes back to Maranza. For this, turn on the Only Whispers keyboard in the
 keyboard settings of Android.
 
-In the computer list, open the menu of a computer and tap **Move up** or **Move down**.
-Maranza prefers the computers in this order.
+Drag the computers in the list into the order in which Maranza tries them.
 
 ## Where your data goes
 

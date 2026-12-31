@@ -22,6 +22,15 @@
             android:layout_gravity="center_vertical" />
     </FrameLayout>
 
+    <!-- A screen reader moves the computer with the actions of its name. -->
+    <ImageView
+        android:id="@+id/drag"
+        android:importantForAccessibility="no"
+        android:scaleType="center"
+        android:src="@drawable/drag"
+        android:tint="@color/muted_ink"
+        style="@style/Menu" />
+
     <ImageButton
         android:id="@+id/menu"
         android:contentDescription="@string/more_actions"
