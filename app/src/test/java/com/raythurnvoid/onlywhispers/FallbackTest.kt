@@ -418,6 +418,15 @@ class FallbackTest(entry: String) {
 
     // Row 9
 
+    @Test fun cancelWhileSearchingRecordsNothing() {
+        computer = { awaitCancellation() }
+        start()
+        cancel()
+        settle()
+        assertEquals("no recording after Cancel", 0, recordings())
+        assertTrue(texts.isEmpty() && problems.isEmpty() && engine.heard.isEmpty())
+    }
+
     @Test fun cancelWhileSpeakingGivesNoText() {
         connected { "From the computer" }
         start()

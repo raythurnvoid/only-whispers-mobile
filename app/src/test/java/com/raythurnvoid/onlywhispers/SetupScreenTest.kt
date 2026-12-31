@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Looper
 import android.view.View
@@ -160,6 +161,8 @@ class SetupScreenTest {
     }
 
     @Test fun maranzaOpensTheListAndGetsTheUserBack() {
+        assertNotNull("another app can open it", app.packageManager.resolveActivity(
+            Intent("com.raythurnvoid.onlywhispers.COMPUTERS").setPackage(app.packageName), PackageManager.MATCH_DEFAULT_ONLY))
         listOf("Attic", "Studio", "Office").forEach(::pair)
         open("COMPUTERS")
         assertEquals("Choose a computer", text(R.id.title))
