@@ -3,6 +3,7 @@ package com.raythurnvoid.onlywhispers
 import android.content.ClipData
 import android.text.Selection
 import android.text.Spannable
+import android.view.ViewGroup
 import android.widget.TextView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -24,8 +25,9 @@ class TranscriptSelectionTest {
             val sentence = "Café 🌻."
             val full = "Start. $sentence End."
             scenario.onActivity { activity ->
-                detail = activity.layoutInflater.inflate(R.layout.transcript, null) as TranscriptView
-                activity.setContentView(detail)
+                val content = activity.findViewById<ViewGroup>(android.R.id.content)
+                detail = activity.layoutInflater.inflate(R.layout.transcript, content, false) as TranscriptView
+                content.addView(detail)
                 detail.showText(full)
             }
             instrumentation.waitForIdleSync()

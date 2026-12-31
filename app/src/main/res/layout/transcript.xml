@@ -19,8 +19,7 @@
             android:id="@+id/back"
             style="@style/StoneButton"
             android:layout_width="wrap_content"
-            android:background="?android:attr/selectableItemBackground"
-            android:text="@string/back_to_practice" />
+            android:background="?android:attr/selectableItemBackground" />
 
         <TextView
             android:id="@+id/detail_title"

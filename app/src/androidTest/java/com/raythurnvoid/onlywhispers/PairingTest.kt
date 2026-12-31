@@ -37,17 +37,16 @@ class PairingTest {
     }
 
     @Test
-    fun theLastUsedLaptopIsFirst() {
+    fun theSelectedLaptopIsFirst() {
         assertEquals(emptyList<String>(), names())
         pairing.add(home)
         pairing.add(work)
         assertEquals(listOf("Work", "Home"), names())
-        pairing.putFirst(home.id)
+        pairing.select(home.id)
         assertEquals(listOf("Home", "Work"), names())
         pairing.remove(home.id)
         assertEquals(listOf("Work"), names())
-        // The user can remove a laptop while it still writes.
-        pairing.putFirst(home.id)
+        assertFalse(pairing.select(home.id))
         assertEquals(listOf("Work"), names())
     }
 

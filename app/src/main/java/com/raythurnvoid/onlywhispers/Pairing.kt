@@ -118,11 +118,6 @@ class Pairing(context: Context) {
         save(saved.map { it.copy(voiceRank = ranks.getValue(it.id)) })
     }
 
-    fun putFirst(id: String) = synchronized(saved) {
-        val laptops = laptops()
-        if (laptops.firstOrNull()?.id != id) save(laptops.sortedByDescending { it.id == id })
-    }
-
     fun select(id: String, automatic: Boolean = false): Boolean = synchronized(saved) {
         val list = laptops()
         if (list.none { it.id == id }) return false
