@@ -476,7 +476,7 @@ class FallbackTest(entry: String) {
 
     // Row 8
 
-    @Test fun noWordsAfterASecondTry() {
+    @Test fun noWordsAfterAllTries() {
         engine.answer = { "" }
         computer = { null }
         start()
@@ -485,8 +485,46 @@ class FallbackTest(entry: String) {
         stop()
         waitFor("a message") { problem() != null }
         assertEquals("No words heard", problem())
-        assertEquals("half a second of silence before the second try",
-            listOf(heard(1), List(8_000) { 0f } + heard(1)), engine.heard.toList())
+        assertEquals("half a second of silence before the second try, louder in the third",
+            listOf(heard(1), List(8_000) { 0f } + heard(1), List(1_600) { 0.2f }), engine.heard.toList())
+    }
+
+    @Test fun aQuietVoiceIsWrittenWhenItIsLouder() {
+        engine.answer = { if (engine.heard.size < 3) "".also { engine.language = "pt" } else "From quiet sound" }
+        computer = { null }
+        start()
+        waitFor("listening") { isListening() }
+        // The voice is in one part of five. A short knock is louder.
+        say(1, 1, 1, 1, 1, 1, 1, 10, 10, 100)
+        stop()
+        waitFor("the text of the louder sound") { texts.isNotEmpty() }
+        assertEquals(listOf("From quiet sound"), texts)
+        assertEquals("the voice is louder", 0.2f, engine.heard[2][7 * 1_600], 0.001f)
+        assertEquals("the knock is not too loud", 1f, engine.heard[2].last(), 0f)
+        assertEquals("the language comes from the louder sound", listOf("en", "en", "pt"), engine.languages.toList())
+    }
+
+    @Test fun louderSoundIsTriedInBothLanguages() {
+        engine.answer = { if (engine.heard.size < 4) "".also { engine.language = "pt" } else "In the first language" }
+        computer = { null }
+        start()
+        waitFor("listening") { isListening() }
+        say(1)
+        stop()
+        waitFor("a text") { texts.isNotEmpty() || problem() != null }
+        assertEquals("also the first language", listOf("In the first language"), texts)
+        assertEquals("no other language", listOf("en", "en", "pt", "en"), engine.languages.toList())
+    }
+
+    @Test fun aLoudVoiceIsNotMadeQuieter() {
+        engine.answer = { "" }
+        computer = { null }
+        start()
+        waitFor("listening") { isListening() }
+        say(100)
+        stop()
+        waitFor("a message") { problem() != null }
+        assertEquals("the same sound again", heard(100), engine.heard[2])
     }
 
     // Row 9

@@ -27,6 +27,7 @@ import java.security.MessageDigest
 import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.zip.GZIPInputStream
+import kotlin.math.sqrt
 
 /** The speech model on the phone did not work. */
 class PhoneSpeechException(cause: Throwable) : Exception(cause)
@@ -240,13 +241,28 @@ internal object PhoneSpeech {
         engine.free()
     }
 
-    /** Each take can have another language. Silence in front helps only when the engine finds no words at all. */
+    /** Silence in front and louder sound help only when the engine finds no words at all. */
     private fun write(sound: Sequence<FloatArray>): String {
-        val language = engine.language(start(sound))
-            ?: Locale.getDefault().language.takeIf { it in LANGUAGES } ?: LANGUAGES.first()
+        val language = language(sound)
         return engine.text(language, sound).ifBlank {
             engine.text(language, sequenceOf(FloatArray(Laptop.SAMPLE_RATE / 2)) + sound)
+        }.ifBlank {
+            val louder = louder(sound)
+            // The engine can hear another language in the louder sound, and either one can be right.
+            // Not all languages: a wrong one can write wrong words.
+            setOf(language(louder), language).firstNotNullOfOrNull { engine.text(it, louder).ifBlank { null } }.orEmpty()
         }.trim()
+    }
+
+    /** Each take can have another language. */
+    private fun language(sound: Sequence<FloatArray>) = engine.language(start(sound))
+        ?: Locale.getDefault().language.takeIf { it in LANGUAGES } ?: LANGUAGES.first()
+
+    /** Android records speech quietly, and the engine can miss all of it. The loudest fifth of the parts shows how loud the voice is. */
+    private fun louder(sound: Sequence<FloatArray>): Sequence<FloatArray> {
+        val levels = sound.map { part -> sqrt(part.sumOf { it.toDouble() * it } / part.size.coerceAtLeast(1)) }.sortedDescending().toList()
+        val times = (VOICE_LEVEL / levels[levels.size / 5]).coerceIn(1.0, 100.0).toFloat()
+        return sound.map { part -> FloatArray(part.size) { (part[it] * times).coerceIn(-1f, 1f) } }
     }
 
     /** The engine reads the language from the first 30 seconds. */
@@ -313,4 +329,6 @@ internal object PhoneSpeech {
     private const val NETWORK_MS = 15_000
     private const val FAST_NS = 1_000_000_000L
     private const val FREE_MS = 60_000L
+    /** -14 dB. Quieter gave no text for some recordings of a Pixel 6 Pro. */
+    private const val VOICE_LEVEL = 0.2
 }
