@@ -60,8 +60,14 @@ internal class TakeSound {
 /**
  * One order for both keyboards: first the computer, then this phone. Null when nothing is recorded and neither can write.
  * [computer] gives null when no computer answers before the recording. [recordHere] opens the microphone for this phone.
+ * [onLocal] runs when this phone takes over, also from a computer that failed.
  */
-internal suspend fun textFor(take: TakeSound, computer: suspend () -> String?, recordHere: suspend () -> Unit): String? = try {
+internal suspend fun textFor(
+    take: TakeSound,
+    computer: suspend () -> String?,
+    recordHere: suspend () -> Unit,
+    onLocal: () -> Unit = {},
+): String? = try {
     val wasReady = PhoneSpeech.hold()
     // Also when the user removes the model during the take.
     fun isReady() = wasReady || PhoneSpeech.isReady
@@ -104,6 +110,7 @@ internal suspend fun textFor(take: TakeSound, computer: suspend () -> String?, r
             return@supervisorScope null
         }
         take.isLocal = true
+        onLocal()
         if (!take.started) {
             problem = null
             recordHere()

@@ -181,7 +181,9 @@ class DictationKeyboard : InputMethodService() {
         // Nobody tapped the microphone, so do not record.
         if (again) {
             app = info.packageName
-            return showProblem(getString(R.string.stopped), sayAgain = true)
+            val computer = state().getString(COMPUTER, null)
+            return showProblem(if (computer == null) getString(R.string.stopped)
+                else getString(R.string.lost_look_for_text, computer), sayAgain = true)
         }
         // The tap on the microphone was long ago or in another app, so this is a tap on some field. Do not record.
         if (shown - opened > FRESH_MS || info.packageName != app) return goBack()
@@ -194,6 +196,7 @@ class DictationKeyboard : InputMethodService() {
         val previous = work
         previous?.cancel()
         fieldId = info.fieldId
+        forgetComputer()
         closePicker()
         times.clear()
         mark("work")
@@ -285,11 +288,14 @@ class DictationKeyboard : InputMethodService() {
     /** Is still "open" when this app ended while the keyboard was open. */
     private fun state() = getSharedPreferences("keyboard", MODE_PRIVATE)
 
+    /** No computer has the take any more. */
+    private fun forgetComputer() = state().edit().remove(COMPUTER).apply()
+
     override fun onDestroy() {
         closePicker()
         // Android can also end this keyboard while it stays the chosen one. Then nobody taps the microphone before the next start.
         val chosen = Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
-        if (chosen?.startsWith("$packageName/") != true) state().edit().putBoolean(OPEN, false).apply()
+        if (chosen?.startsWith("$packageName/") != true) state().edit().putBoolean(OPEN, false).remove(COMPUTER).apply()
         unregisterReceiver(screenOff)
         scope.cancel()
         super.onDestroy()
@@ -458,12 +464,13 @@ class DictationKeyboard : InputMethodService() {
                             mark("visible")
                             if (checked != null && checked !== ReadyService.current) throw NoAnswerException()
                             target = if (hidden) laptop.current(pairing.laptops()) else laptop
+                            state().edit().putString(COMPUTER, target?.label).apply()
                             record(this)
                         }
                     }, recordHere = {
                         waitForKeyboard()
                         record(this)
-                    })
+                    }, onLocal = ::forgetComputer)
                 } catch (error: Exception) {
                     ensureActive()
                     // Google can only hear a new take.
@@ -614,6 +621,8 @@ class DictationKeyboard : InputMethodService() {
     private fun showProblem(message: String, sign: Int = R.drawable.alert, sayAgain: Boolean = false) {
         recorder?.stop()
         closePicker()
+        // A finished text that still waits for a field is on the computer too.
+        if (waitingText == null) forgetComputer()
         problem = message
         problemSign = sign
         canSayAgain = sayAgain
@@ -671,7 +680,7 @@ class DictationKeyboard : InputMethodService() {
         leaving = true
         closePicker()
         work?.cancel()
-        state().edit().putBoolean(OPEN, false).apply()
+        state().edit().putBoolean(OPEN, false).remove(COMPUTER).apply()
         if (!switchToPreviousInputMethod()) switchToNextInputMethod(false)
     }
 
@@ -683,5 +692,7 @@ class DictationKeyboard : InputMethodService() {
         const val TURN_MS = 1_500L
         const val PART_MS = 4_000L
         const val OPEN = "open"
+        /** The name of the computer that has the take. */
+        const val COMPUTER = "computer"
     }
 }

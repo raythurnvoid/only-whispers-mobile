@@ -527,6 +527,88 @@ class FallbackTest(entry: String) {
         assertEquals("the same sound again", heard(100), engine.heard[2])
     }
 
+    // Android ends the app during a take
+
+    private val state = app.getSharedPreferences("keyboard", Context.MODE_PRIVATE)
+
+    /** Android ends the app now and opens the keyboard again. */
+    private fun messageAfterTheEnd(): String {
+        val again = Robolectric.buildService(DictationKeyboard::class.java).create().get()
+        val view = again.onCreateInputView()
+        again.onStartInputView(EditorInfo().apply { packageName = "notes" }, false)
+        val button = view.findViewById<TextView>(R.id.stop)
+        assertTrue("the user can speak again", button.isShownHere() && button.text == "Say it again")
+        assertFalse("not for the next time", state.contains("computer"))
+        return view.findViewById<TextView>(R.id.status).text.toString().also { again.onDestroy() }
+    }
+
+    @Test fun afterTheEndTheUserLooksOnTheComputerThatHadTheTake() {
+        if (!isKeyboard) return
+        connected { "From the computer" }
+        start()
+        say(1)
+        assertEquals("Check Studio for your text", messageAfterTheEnd())
+    }
+
+    @Test fun afterTheEndNothingPointsToAComputerWhenThePhoneHadTheTake() {
+        if (!isKeyboard) return
+        computer = { null }
+        start()
+        waitFor("listening") { isListening() }
+        say(1)
+        assertEquals("The keyboard stopped", messageAfterTheEnd())
+    }
+
+    @Test fun afterTheEndNothingPointsToAComputerThatLostTheTakeToThePhone() {
+        if (!isKeyboard) return
+        connected(parts = 1) { throw LostSoundException() }
+        start()
+        say(1)
+        waitFor("the connection is lost") { discards.isNotEmpty() }
+        settle()
+        assertTrue("the user still speaks", isListening())
+        assertEquals("the phone took over", "The keyboard stopped", messageAfterTheEnd())
+    }
+
+    @Test fun aTextThatWaitsForAFieldIsStillOnTheComputer() {
+        if (!isKeyboard) return
+        connected { "From the computer" }
+        start()
+        say(1)
+        ReflectionHelpers.setField(keyboard, "mStartedInputConnection", null)
+        stop()
+        waitFor("the text waits") { status == "Tap the field to add your text" }
+        assertEquals("Check Studio for your text", messageAfterTheEnd())
+    }
+
+    @Test fun nothingIsLeftAfterTheTake() {
+        connected { "From the computer" }
+        start()
+        say(1)
+        assertEquals("only this keyboard saves the name", isKeyboard, state.contains("computer"))
+        stop()
+        waitFor("a text") { texts.isNotEmpty() }
+        settle()
+        assertFalse("after a text", state.contains("computer"))
+    }
+
+    @Test fun nothingIsLeftAfterCancel() {
+        connected { "From the computer" }
+        start()
+        say(1)
+        cancel()
+        assertFalse(state.contains("computer"))
+    }
+
+    @Test fun nothingIsLeftAfterAnError() {
+        noPhoneModel()
+        connected(parts = 1) { throw LostSoundException() }
+        start()
+        say(1)
+        waitFor("a message") { problem() != null }
+        assertFalse(state.contains("computer"))
+    }
+
     // Row 9
 
     @Test fun cancelWhileSearchingRecordsNothing() {

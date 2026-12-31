@@ -213,7 +213,7 @@ Why a close code: after Stop the phone cannot reset its stream any more (iroh an
 | Connection lost, not sure. Also when Only Whispers closes | "Check <name> for your text" | 30 to 35 s, or at once when Only Whispers closes |
 | The laptop closes after Stop with another reason (`one stream`, `late`, `failed`) | the same text: "Check <name> for your text" | at once |
 | The text is there, but no field has the focus any more (some apps take it away when the keyboard changes) | "Tap the field to add your text" | at once |
-| Our keyboard ended while it was open (a crash, an update, a restart of the phone), and Android opened it again | "The keyboard stopped". It does not record then, because nobody tapped the microphone | at the next tap on a field |
+| Our keyboard ended while it was open (a crash, an update, a restart of the phone), and Android opened it again | "Check <name> for your text" when a computer had the take, else "The keyboard stopped". It does not record then, because nobody tapped the microphone | at the next tap on a field |
 | Connection fine, but no answer | "Check <name> for your text" | 120 s |
 
 ## Rules
