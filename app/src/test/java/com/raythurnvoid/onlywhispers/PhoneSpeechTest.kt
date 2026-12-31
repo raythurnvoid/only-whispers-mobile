@@ -268,8 +268,8 @@ class PhoneSpeechTest {
         PhoneSpeech.state.value = PhoneSpeech.State(PhoneSpeech.Step.READY)
         engine.language = null
         engine.answer = { mapOf("en" to "Averylongsingleword", "it" to "Tre parole qui", "pt" to "")[engine.languages.last()]!! }
-        // 40 seconds in parts of 100 ms.
-        val take = TakeSound().apply { repeat(400) { add(ByteArray(3_200)) } }
+        // 40 seconds. A pipe can give smaller parts than 100 ms.
+        val take = TakeSound().apply { repeat(800) { add(ByteArray(1_600)) } }
         assertEquals("Tre parole qui", PhoneSpeech.text(take))
         assertEquals(listOf("en", "it", "pt", "it"), engine.languages.toList())
         assertEquals("only the start is written in all languages", listOf(30, 30, 30, 40), engine.heard.map { it.size / 16_000 })

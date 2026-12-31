@@ -228,7 +228,7 @@ class DictationKeyboard : InputMethodService() {
             }
             // A message is on the keyboard. The user taps a field to go on, so the normal keyboard comes back.
             // Right after turning the phone it is no tap.
-            picker == null && work?.isActive != true && !restarting && hasField() && SystemClock.elapsedRealtime() - viewSince > TURN_MS -> goBack()
+            picker == null && step == Step.PROBLEM && !restarting && hasField() && SystemClock.elapsedRealtime() - viewSince > TURN_MS -> goBack()
         }
     }
 

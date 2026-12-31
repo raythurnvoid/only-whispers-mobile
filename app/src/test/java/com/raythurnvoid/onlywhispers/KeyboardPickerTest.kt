@@ -7,12 +7,12 @@ import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.ResolveInfo
 import android.content.pm.ServiceInfo
-import android.inputmethodservice.InputMethodService
 import android.os.Bundle
 import android.os.Looper
 import android.os.SystemClock
 import android.speech.RecognitionService
 import android.speech.RecognitionSupport
+import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.text.InputType
 import android.view.KeyEvent
@@ -49,10 +49,11 @@ import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.annotation.RealObject
 import org.robolectric.shadows.ShadowApplication
-import org.robolectric.shadows.ShadowService
 import org.robolectric.shadows.ShadowSpeechRecognizer
 import org.robolectric.util.ReflectionHelpers
+import java.lang.reflect.Proxy
 import java.time.Duration
+import java.util.concurrent.CompletableFuture
 import javax.crypto.spec.SecretKeySpec
 
 // Exercise the real read, select and save paths with an in-memory test key.
@@ -95,18 +96,8 @@ internal class TestRecorder {
     }
 }
 
-/** Counts how often the keyboard went back to the one before. */
-@Implements(InputMethodService::class)
-internal class TestSwitch : ShadowService() {
-    @Implementation fun switchToPreviousInputMethod(): Boolean {
-        backs++
-        return true
-    }
-    companion object { var backs = 0 }
-}
-
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], instrumentedPackages = ["com.raythurnvoid.onlywhispers"], shadows = [TestKey::class, TestRecorder::class, TestSwitch::class])
+@Config(sdk = [36], instrumentedPackages = ["com.raythurnvoid.onlywhispers"], shadows = [TestKey::class, TestRecorder::class])
 class KeyboardPickerTest {
     private val controller = Robolectric.buildService(DictationKeyboard::class.java).create()
     private val keyboard = controller.get()
@@ -114,6 +105,7 @@ class KeyboardPickerTest {
     private val clock = shadowOf(Looper.getMainLooper())
     private val field = EditorInfo().apply { packageName = "notes"; fieldId = 1; inputType = InputType.TYPE_CLASS_TEXT }
     private val inserts = mutableListOf<String>()
+    private var backs = 0
     private val pairing = Pairing(keyboard)
     private val state = keyboard.getSharedPreferences("keyboard", Context.MODE_PRIVATE)
     private val popup get() = ReflectionHelpers.getField<ListPopupWindow>(keyboard, "picker")
@@ -145,7 +137,16 @@ class KeyboardPickerTest {
 
     private fun open(paired: Boolean = true) {
         TestRecorder.starts = 0
-        TestSwitch.backs = 0
+        // Android's side of the keyboard: count how often it goes back to the keyboard before.
+        val type = Class.forName("com.android.internal.inputmethod.IInputMethodPrivilegedOperations")
+        val android = Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { _, method, args ->
+            if (method.name == "switchToPreviousInputMethod") backs++
+            @Suppress("UNCHECKED_CAST")
+            (args?.lastOrNull() as? CompletableFuture<Any?>)?.complete(if (method.name.startsWith("switchTo")) true else null)
+            null
+        }
+        ReflectionHelpers.callInstanceMethod<Unit>(ReflectionHelpers.getField(keyboard, "mPrivOps"), "set",
+            ReflectionHelpers.ClassParameter(type, android))
         shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(Manifest.permission.RECORD_AUDIO)
         if (paired) {
             pairing.add(studio)
@@ -534,21 +535,21 @@ class KeyboardPickerTest {
         clock.idle()
         assertEquals("the text comes at once", listOf("Tomorrow morning"), inserts)
         assertEquals("Google heard only part of this", status)
-        assertEquals("time to read it", 0, TestSwitch.backs)
+        assertEquals("time to read it", 0, backs)
     }
 
-    private fun afterThePart(backs: Int) {
+    private fun afterThePart(times: Int) {
         clock.idleFor(Duration.ofSeconds(20))
         assertEquals("the text comes once", listOf("Tomorrow morning"), inserts)
-        assertEquals("the keyboard went back", backs, TestSwitch.backs)
+        assertEquals("the keyboard went back", times, backs)
     }
 
     @Test fun aPartStaysReadableAndThenGoesBack() {
         part()
         clock.idleFor(Duration.ofMillis(3_900))
-        assertEquals("still readable", 0, TestSwitch.backs)
+        assertEquals("still readable", 0, backs)
         clock.idleFor(Duration.ofMillis(200))
-        assertEquals("the wait ends", 1, TestSwitch.backs)
+        assertEquals("the wait ends", 1, backs)
         afterThePart(1)
     }
 
@@ -567,7 +568,7 @@ class KeyboardPickerTest {
         part()
         assertEquals("Keyboard", view.findViewById<Button>(R.id.cancel).text.toString())
         tap(R.id.cancel)
-        assertEquals("at once", 1, TestSwitch.backs)
+        assertEquals("at once", 1, backs)
         afterThePart(1)
     }
 
@@ -577,7 +578,7 @@ class KeyboardPickerTest {
         ReflectionHelpers.setField(keyboard, "mDecorViewVisible", false)
         keyboard.onWindowHidden()
         clock.idle()
-        assertEquals("at once", 1, TestSwitch.backs)
+        assertEquals("at once", 1, backs)
         afterThePart(1)
     }
 
@@ -585,7 +586,22 @@ class KeyboardPickerTest {
         part()
         keyboard.onStartInput(EditorInfo().apply { packageName = "notes"; fieldId = 2; inputType = InputType.TYPE_CLASS_TEXT }, false)
         clock.idle()
-        assertEquals("at once", 1, TestSwitch.backs)
+        assertEquals("at once", 1, backs)
+        afterThePart(1)
+    }
+
+    /** Many apps give their fields no id. */
+    @Test fun aTapOnAFieldWithoutIdDuringAPartGoesBackOnce() {
+        field.fieldId = 0
+        part()
+        clock.idleFor(Duration.ofMillis(1_600))
+        keyboard.onStartInputView(field, true)
+        assertEquals("the app only refreshed its field", 0, backs)
+        val other = EditorInfo().apply { packageName = "notes"; inputType = InputType.TYPE_CLASS_TEXT }
+        keyboard.onStartInput(other, false)
+        keyboard.onStartInputView(other, false)
+        clock.idle()
+        assertEquals("at once", 1, backs)
         afterThePart(1)
     }
 
@@ -599,10 +615,10 @@ class KeyboardPickerTest {
         finish(0, studio)
         assertEquals("Listening", status)
         clock.idleFor(Duration.ofSeconds(20))
-        assertEquals("the old wait does not end the new take", 0, TestSwitch.backs)
+        assertEquals("the old wait does not end the new take", 0, backs)
         assertEquals("Listening", status)
         tap(R.id.cancel)
-        assertEquals(1, TestSwitch.backs)
+        assertEquals(1, backs)
     }
 
     @Test fun theComputerListDuringAPartStaysOpen() {
@@ -613,7 +629,7 @@ class KeyboardPickerTest {
         ReflectionHelpers.callInstanceMethod<Unit>(keyboard, "openPicker")
         clock.idleFor(Duration.ofSeconds(20))
         assertTrue("the list does not close by itself", popup.isShowing)
-        assertEquals(0, TestSwitch.backs)
+        assertEquals(0, backs)
     }
 
     @Test fun aPartThatWaitedForAFieldIsWrittenOnce() {
@@ -629,12 +645,13 @@ class KeyboardPickerTest {
         ReflectionHelpers.setField(keyboard, "mStartedInputConnection", connection)
         repeat(2) { keyboard.onStartInputView(field, true) }
         assertEquals("Google heard only part of this", status)
-        assertEquals("time to read it", 0, TestSwitch.backs)
+        assertEquals("time to read it", 0, backs)
         afterThePart(1)
     }
 
     private fun googleHears(vararg texts: String) {
         supported(true)
+        assertTrue("ask Google for its first words", speech.lastRecognizerIntent.getBooleanExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false))
         speech.triggerOnReadyForSpeech(Bundle())
         for (text in texts) speech.triggerOnPartialResults(words(text))
         waitForButton()
@@ -674,7 +691,7 @@ class KeyboardPickerTest {
         speech.triggerOnError(SpeechRecognizer.ERROR_NO_MATCH)
         clock.idle()
         assertEquals(listOf("Tomorrow morning"), inserts)
-        assertEquals("nothing to check", 1, TestSwitch.backs)
+        assertEquals("nothing to check", 1, backs)
     }
 
     @Test fun wordsThatGoogleHeardAreGoneAfterCancel() {
@@ -685,7 +702,7 @@ class KeyboardPickerTest {
         speech.triggerOnError(SpeechRecognizer.ERROR_NO_MATCH)
         clock.idle()
         assertEquals(emptyList<String>(), inserts)
-        assertEquals("no wait after Cancel", 1, TestSwitch.backs)
+        assertEquals("no wait after Cancel", 1, backs)
     }
 
     @Test fun wordsOfAnOlderTakeAreNeverUsed() {

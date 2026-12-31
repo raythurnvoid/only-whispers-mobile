@@ -256,9 +256,18 @@ internal object PhoneSpeech {
     /** Each take can have another language. When the engine is not sure, the language with the most words wins. */
     private fun language(sound: Sequence<FloatArray>) = engine.language(start(sound))
         ?: LANGUAGES.sortedByDescending { it == Locale.getDefault().language }.maxBy { language ->
-            // A part is at most 100 ms, so this is not slow for a long take.
-            engine.text(language, sound.take(300)).split(' ').count { it.isNotBlank() }
+            engine.text(language, startParts(sound)).split(' ').count { it.isNotBlank() }
         }
+
+    /** The first 30 seconds are enough to choose, so a long take is not slow. */
+    private fun startParts(sound: Sequence<FloatArray>) = sequence {
+        var size = 0
+        for (part in sound) {
+            if (size >= 30 * Laptop.SAMPLE_RATE) break
+            yield(part)
+            size += part.size
+        }
+    }
 
     /** Android records speech quietly, and the engine can miss all of it. The loudest fifth of the parts shows how loud the voice is. */
     private fun louder(sound: Sequence<FloatArray>): Sequence<FloatArray> {

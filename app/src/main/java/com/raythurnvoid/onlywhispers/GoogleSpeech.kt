@@ -58,6 +58,7 @@ internal class GoogleSpeech(private val context: Context) {
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE, language)
                 .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, local)
+                .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             val recognizer = try {
                 SpeechRecognizer.createSpeechRecognizer(context, component)
             } catch (_: UnsupportedOperationException) {
