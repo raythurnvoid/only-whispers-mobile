@@ -187,8 +187,9 @@ class SetupScreenTest {
         pair("Studio")
         open()
         val home = ReflectionHelpers.getField<LibraryScreen>(activity, "home")
+        val draft = View(activity)
+        ReflectionHelpers.setField(home, "editor", draft)
         fun ask(answer: Int) {
-            ReflectionHelpers.setField(home, "editor", View(activity))
             controller.newIntent(Intent("com.raythurnvoid.onlywhispers.COMPUTERS"))
             clock.idle()
             assertFalse("the draft is still open", isShown(R.id.setup))
@@ -196,6 +197,7 @@ class SetupScreenTest {
             clock.idle()
         }
         ask(AlertDialog.BUTTON_NEGATIVE)
+        assertSame("Cancel keeps the draft", draft, ReflectionHelpers.getField<View>(home, "editor"))
         assertFalse(isShown(R.id.setup))
         ask(AlertDialog.BUTTON_POSITIVE)
         assertTrue(isShown(R.id.setup))

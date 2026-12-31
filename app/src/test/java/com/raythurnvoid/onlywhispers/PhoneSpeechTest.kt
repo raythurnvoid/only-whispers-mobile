@@ -177,6 +177,33 @@ class PhoneSpeechTest {
         assertInstalled()
     }
 
+    @Test fun theModelStaysUntilTheTakeEnds() {
+        PhoneSpeech.download(app)
+        waitFor(PhoneSpeech.Step.READY)
+        assertTrue(PhoneSpeech.hold())
+        PhoneSpeech.remove()
+        engine.loadError = IOException()
+        PhoneSpeech.download(app)
+        waitFor(PhoneSpeech.Step.TESTING)
+        Thread.sleep(200)
+        assertInstalled()
+        PhoneSpeech.release()
+        waitFor(PhoneSpeech.Step.STOPPED)
+        assertFalse(folder.exists())
+    }
+
+    @Test fun removeGoesOnAfterTheAppEnds() {
+        PhoneSpeech.download(app)
+        waitFor(PhoneSpeech.Step.READY)
+        PhoneSpeech.hold()
+        PhoneSpeech.remove()
+        assertInstalled()
+        restart()
+        assertEquals(PhoneSpeech.Step.NONE, PhoneSpeech.state.value.step)
+        assertFalse("nothing stays on the phone", folder.exists())
+        PhoneSpeech.release()
+    }
+
     @Test fun removeWinsOverADownload() {
         stopAfter = 150_000
         gate = CountDownLatch(1)

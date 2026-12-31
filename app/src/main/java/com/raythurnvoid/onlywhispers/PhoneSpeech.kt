@@ -77,6 +77,8 @@ internal object PhoneSpeech {
         state.value = State(when {
             result == Step.READY.name && files.all { File(folder, it.name).exists() } -> Step.READY
             result == Step.TOO_SLOW.name -> Step.TOO_SLOW
+            // Android can end the app before the files are gone.
+            result == Step.NONE.name -> Step.NONE.also { folder.deleteRecursively() }
             // Android ended the app during a download or the speed test. "Try again" goes on from there.
             folder.list()?.isNotEmpty() == true -> Step.STOPPED
             else -> Step.NONE
@@ -86,7 +88,7 @@ internal object PhoneSpeech {
     /** A new job stops the old one and waits for its end. Only the newest job may change [state]. */
     @Synchronized private fun change(step: Step, action: suspend CoroutineScope.() -> Unit) {
         install?.cancel()
-        saved.edit().remove(SAVED).apply()
+        saved.edit().putString(SAVED, step.name).apply()
         state.value = State(step)
         install = scope.launch { installing.withLock { action() } }
     }
@@ -112,6 +114,8 @@ internal object PhoneSpeech {
                 if (needsSpace(folder)) return@change show(job, State(Step.FULL))
                 for (file in files) fetch(folder, file) { show(job, State(Step.DOWNLOADING, percent(folder))) }
                 show(job, State(Step.TESTING))
+                // A failed test deletes the files, and a take can still need them.
+                takes.first { it == 0 }
                 val sentence = resources.openRawResource(R.raw.speed_test).use { it.readBytes() }
                 val isFast = withContext(worker) { isFast(folder, sentence) }
                 ensureActive()
