@@ -29,7 +29,7 @@
     <string name="google_missing">Google speech unavailable.\nEnable Google speech or open Only Whispers on your computer.</string>
     <string name="google_language">Language unavailable.\nCheck your Google speech languages or connect a computer.</string>
     <string name="google_failed">Google speech failed.\nCheck your connection and try again.</string>
-    <string name="google_part">Google heard only part of this. Check the text.</string>
+    <string name="google_part">Google heard only part of this.\nCheck the text.</string>
     <string name="google_no_words">Google heard no words.\nTry again.</string>
     <string name="text_ready">Your text is ready.\nTap the text field to put it there.</string>
     <string name="this_phone">This phone</string>

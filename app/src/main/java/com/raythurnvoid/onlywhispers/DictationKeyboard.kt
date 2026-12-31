@@ -92,6 +92,8 @@ class DictationKeyboard : InputMethodService() {
     private var target: PairedLaptop? = null
     private var take = TakeSound()
     private var google: GoogleSpeech? = null
+    /** maranza-type opened this keyboard for Google speech. */
+    private var fromMaranza = false
     private var localGoogle = false
     private var consent: CompletableDeferred<Unit>? = null
     private var fieldId = 0
@@ -219,7 +221,7 @@ class DictationKeyboard : InputMethodService() {
         val text = waitingText
         when {
             changedField(info) -> goBack()
-            text != null -> if (write(text)) goBack()
+            text != null -> finish(text)
             isPassword(info.inputType) -> {
                 work?.cancel()
                 showProblem(getString(R.string.no_password))
@@ -333,7 +335,8 @@ class DictationKeyboard : InputMethodService() {
 
     private fun openPicker() {
         val paused = step != Step.LISTENING && step != Step.PROBLEM
-        if (paused) work?.cancel()
+        // Also ends the wait of finish(): the list must not close by itself.
+        if (step != Step.LISTENING) work?.cancel()
         val popup = ListPopupWindow(this).apply {
             // Put the list above the panel so Cancel stays within reach.
             val panel = computer.parent as View
@@ -438,8 +441,10 @@ class DictationKeyboard : InputMethodService() {
             mark("pairing")
             laptops = pairing.laptops()
             show(Step.CHECKING)
+            val afterSearch = VoiceService.hasJustSearched()
+            if (afterSearch) fromMaranza = true
             // A computer can still answer after the search of maranza-type.
-            val hasSearched = VoiceService.hasJustSearched() &&
+            val hasSearched = afterSearch &&
                 laptops.none { ReadyService.current?.state(it.id) == ReadyComputers.State.READY }
             val text = coroutineScope {
                 mark("route")
@@ -467,7 +472,7 @@ class DictationKeyboard : InputMethodService() {
                 } ?: googleSpeech()
             }
             currentCoroutineContext().ensureActive()
-            if (write(text)) return goBack()
+            if (finish(text)) return
             waitingText = text
             showProblem(target?.takeUnless { take.isLocal }?.let { getString(R.string.tap_field, it.label) }
                 ?: getString(R.string.text_ready), R.drawable.check)
@@ -536,14 +541,26 @@ class DictationKeyboard : InputMethodService() {
         }
     }
 
+    /** Writes the text and goes back. Returns false when it wrote nothing. */
+    private fun finish(text: String): Boolean {
+        if (!write(text)) return false
+        waitingText = null
+        if (google?.isPart == true) {
+            showProblem(getString(R.string.google_part))
+            // Time to read it. goBack() and a new take end this wait.
+            if (fromMaranza) work = scope.launch {
+                delay(PART_MS)
+                goBack()
+            }
+        } else goBack()
+        return true
+    }
+
     /** Writes nothing and returns false when no field of the app has the focus, or a password field. */
     private fun write(text: String): Boolean {
         val field = currentInputEditorInfo ?: return false
         if (!hasField() || changedField(field) || isPassword(field.inputType)) return false
-        val isWritten = currentInputConnection.commitText(fieldText(text, field.inputType), 1)
-        // This keyboard closes now, so its own status line cannot say it.
-        if (isWritten && google?.isPart == true) Toast.makeText(this, R.string.google_part, Toast.LENGTH_LONG).show()
-        return isWritten
+        return currentInputConnection.commitText(fieldText(text, field.inputType), 1)
     }
 
     private fun record(scope: CoroutineScope): ReceiveChannel<ByteArray> {
@@ -665,6 +682,7 @@ class DictationKeyboard : InputMethodService() {
         const val SHOW_MS = 2_000L
         const val NEW_BUTTON_MS = 600L
         const val TURN_MS = 1_500L
+        const val PART_MS = 4_000L
         const val OPEN = "open"
     }
 }

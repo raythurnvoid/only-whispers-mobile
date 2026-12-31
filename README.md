@@ -67,7 +67,8 @@ A computer gives better text. Know these limits of the phone model:
 
 - In our laptop tests with 125 public recordings, 9.1% of the words were wrong. Clear reading had
   4% to 10% errors, European Portuguese 13.5%, and everyday recordings of English 25%.
-- These tests told the model the language. The app must find it, and was right for 116 of the 125.
+- These tests told the model the language. The app must find it, and was right for 120 of the 125.
+- Speak close to the phone. Quiet speech gives more wrong words.
 - It can leave out a sentence without a message. This happened in 1 of 90 test takes with pauses.
 - Use one language in each take. With two, most of the second one is lost.
 - Very short takes can get the wrong language.
@@ -102,6 +103,7 @@ If no computer connects and the speech model is not on your phone, the keyboard 
 Google's system speech services. It prefers on-device speech.
 Google writes only in your phone's language. Wait for
 **Listening**. Google can finish when you pause. You can also tap **Stop** or **Cancel**.
+Sometimes Google hears only a part. The keyboard still writes it and tells you to check the text.
 
 The regular Google service may send speech online. **Allow Google** lets it start
 automatically now and on future attempts when no computer or on-device model is
