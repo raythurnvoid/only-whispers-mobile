@@ -509,6 +509,63 @@ class KeyboardPickerTest {
         assertEquals(0, starts)
     }
 
+    private fun words(text: String) = Bundle().apply { putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION, arrayListOf(text)) }
+
+    private fun googleHears(vararg texts: String) {
+        supported(true)
+        speech.triggerOnReadyForSpeech(Bundle())
+        for (text in texts) speech.triggerOnPartialResults(words(text))
+        waitForButton()
+    }
+
+    @Test fun googleEndsWithAnErrorAfterItHeardWords() {
+        service(true)
+        open(false)
+        googleHears("Tomorrow", "Tomorrow morning", "")
+        tap(R.id.stop)
+        assertEquals("nothing before the end", emptyList<String>(), inserts)
+        speech.triggerOnError(SpeechRecognizer.ERROR_NO_MATCH)
+        result(speech)
+        clock.idle()
+        assertEquals("the last words, once", listOf("Tomorrow morning"), inserts)
+    }
+
+    @Test fun googleEndsWithAnEmptyTextAfterItHeardWords() {
+        service(true)
+        open(false)
+        googleHears("Tomorrow morning")
+        tap(R.id.stop)
+        speech.triggerOnResults(words(""))
+        clock.idle()
+        assertEquals(listOf("Tomorrow morning"), inserts)
+    }
+
+    @Test fun wordsThatGoogleHeardAreGoneAfterCancel() {
+        service(true)
+        open(false)
+        googleHears("Cancelled words")
+        tap(R.id.cancel)
+        speech.triggerOnError(SpeechRecognizer.ERROR_NO_MATCH)
+        clock.idle()
+        assertEquals(emptyList<String>(), inserts)
+    }
+
+    @Test fun wordsOfAnOlderTakeAreNeverUsed() {
+        service(true)
+        open(false)
+        googleHears("Old words")
+        speech.triggerOnError(SpeechRecognizer.ERROR_AUDIO)
+        clock.idle()
+        assertEquals("other errors stay errors", "The microphone did not work", status)
+        waitForButton()
+        tap(R.id.stop)
+        googleHears()
+        speech.triggerOnError(SpeechRecognizer.ERROR_NO_MATCH)
+        clock.idle()
+        assertEquals("nothing from the take before", emptyList<String>(), inserts)
+        assertEquals("Google heard no words", status)
+    }
+
     /** maranza-type searches first. Its service runs in the same process as this keyboard. */
     private fun maranzaFoundNothing() =
         ReflectionHelpers.setStaticField(VoiceService::class.java, "searchedAt", SystemClock.elapsedRealtime())

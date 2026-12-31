@@ -64,7 +64,9 @@ internal class GoogleSpeech(private val context: Context) {
             var listening = false
             var readyOrEnded = false
             var receivedAudio = false
+            var heard = ""
             var timeout: Job? = null
+            fun text(results: Bundle?) = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
             fun current() = listening && scope.isActive && !result.isCompleted
             fun deadline(ms: Long) {
                 timeout?.cancel()
@@ -99,11 +101,16 @@ internal class GoogleSpeech(private val context: Context) {
 
                     override fun onResults(results: Bundle?) {
                         if (!current()) return
-                        val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                        val text = text(results)
                         if (text.isNullOrBlank()) onError(SpeechRecognizer.ERROR_NO_MATCH) else result.complete(text)
                     }
 
                     override fun onError(error: Int) {
+                        // Google can hear words and still end without a text.
+                        if (error == SpeechRecognizer.ERROR_NO_MATCH && heard.isNotEmpty()) {
+                            result.complete(heard)
+                            return
+                        }
                         val message = when (error) {
                             SpeechRecognizer.ERROR_AUDIO, SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> R.string.microphone_failed
                             SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> R.string.google_no_words
@@ -115,7 +122,10 @@ internal class GoogleSpeech(private val context: Context) {
 
                     override fun onBeginningOfSpeech() { receivedAudio = true }
                     override fun onBufferReceived(buffer: ByteArray?) { receivedAudio = true }
-                    override fun onPartialResults(partialResults: Bundle?) { receivedAudio = true }
+                    override fun onPartialResults(partialResults: Bundle?) {
+                        receivedAudio = true
+                        text(partialResults)?.takeIf { it.isNotBlank() }?.let { heard = it }
+                    }
                     override fun onEvent(eventType: Int, params: Bundle?) {}
                 })
                 if (Build.VERSION.SDK_INT >= 33 && !supports(recognizer, request, language, local)) {
