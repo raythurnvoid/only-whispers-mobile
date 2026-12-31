@@ -99,20 +99,13 @@
     <string name="lost_pairing">Connection lost. Try again</string>
     <string name="looking">Checking…</string>
     <string name="is_near">Nearby</string>
-    <string name="not_near">Not nearby</string>
-    <string name="not_near_vpn">Not nearby. Try Tailscale</string>
-    <string name="laptop_office">Remote</string>
+    <string name="over_tailscale">Over Tailscale</string>
+    <string name="connected">Connected</string>
+    <string name="not_connected">Not connected</string>
     <string name="add">Pair another computer</string>
     <string name="menu">More for %1$s</string>
     <string name="remove">Remove</string>
     <string name="remove_laptop">Remove %1$s from this phone?</string>
-    <string name="test">Test connection</string>
-    <string name="test_again">Test again</string>
     <string name="try_again">Try again</string>
-    <string name="testing">Testing…</string>
-    <string name="test_result">Connected in %1$.1f seconds</string>
-    <string name="test_both">Connected nearby and over Tailscale</string>
-    <string name="test_local">Connected nearby, not over Tailscale</string>
-    <string name="test_vpn">Connected over Tailscale</string>
     <string name="try_hint">Tap here, then speak</string>
 </resources>

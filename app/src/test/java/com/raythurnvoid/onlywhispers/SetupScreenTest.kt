@@ -3,6 +3,7 @@ package com.raythurnvoid.onlywhispers
 import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
@@ -22,7 +23,9 @@ import android.widget.TextView
 import computer.iroh.EndpointAddr
 import computer.iroh.EndpointTicket
 import computer.iroh.SecretKey
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -34,6 +37,8 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
 import org.robolectric.shadows.ShadowAlertDialog
 import org.robolectric.shadows.ShadowChoreographer
 import org.robolectric.shadows.ShadowPopupMenu
@@ -41,14 +46,30 @@ import org.robolectric.util.ReflectionHelpers
 import java.lang.reflect.Proxy
 import java.time.Duration
 
+/** Counts connections that could send sound. */
+@Implements(Laptop.Companion::class, isInAndroidSdk = false)
+class NoConnection {
+    @Implementation suspend fun connect(context: Context, phoneKey: SecretKey, laptops: List<PairedLaptop>): Laptop {
+        count++
+        throw NoAnswerException()
+    }
+
+    companion object {
+        var count = 0
+    }
+}
+
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], instrumentedPackages = ["com.raythurnvoid.onlywhispers"], shadows = [TestKey::class])
+@Config(sdk = [36], instrumentedPackages = ["com.raythurnvoid.onlywhispers"], shadows = [TestKey::class, NoConnection::class])
 class SetupScreenTest {
     private val app = RuntimeEnvironment.getApplication()
     private val clock = shadowOf(Looper.getMainLooper())
     private val pairing = Pairing(app)
     private lateinit var controller: ActivityController<MainActivity>
     private val activity get() = controller.get()
+    /** The computers in the order of their tests. */
+    private val tested = mutableListOf<String>()
+    private var answer: suspend (String) -> Pair<Boolean, Boolean>? = { awaitCancellation() }
 
     private fun pair(name: String) = pairing.add(PairedLaptop(name, EndpointTicket.fromAddr(
         EndpointAddr(SecretKey.generate().public(), null, listOf("192.0.2.5:42158"))).toString()))
@@ -56,6 +77,11 @@ class SetupScreenTest {
     private fun open(action: String? = null, saved: Bundle? = null) {
         val intent = if (action == null) Intent(Intent.ACTION_MAIN) else Intent("com.raythurnvoid.onlywhispers.$action")
         controller = Robolectric.buildActivity(MainActivity::class.java, intent)
+        val check: suspend (Context, Pairing, PairedLaptop) -> Pair<Boolean, Boolean>? = { _, _, laptop ->
+            tested += laptop.label
+            answer(laptop.label)
+        }
+        ReflectionHelpers.setField(activity, "checkRoutes", check)
         if (saved == null) controller.setup() else controller.setup(saved)
         clock.idle()
     }
@@ -98,6 +124,7 @@ class SetupScreenTest {
     @Before fun reset() {
         PhoneSpeech.open(app)
         PhoneSpeech.state.value = PhoneSpeech.State(PhoneSpeech.Step.NONE)
+        NoConnection.count = 0
     }
 
     @After fun close() {
@@ -233,8 +260,6 @@ class SetupScreenTest {
         ShadowChoreographer.setPaused(true)
         ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
         open("COMPUTERS")
-        // Its answers draw the list again.
-        ReflectionHelpers.getField<Job>(activity, "looking").cancel()
         assertEquals("the current computer is first until the user moves one", names.first(), names().first())
         return names()
     }
@@ -307,14 +332,15 @@ class SetupScreenTest {
     }
 
     @Test fun aNewStatusDoesNotBreakADrag() {
+        val near = CompletableDeferred<Pair<Boolean, Boolean>>()
+        answer = { if (it == "Attic") near.await() else awaitCancellation() }
         val (first, second, third) = openThree()
         val end = drag(0, 1.2f)
         val row = rows.getChildAt(0)
         // A computer answers, the keyboard takes another one, and a new one is paired.
-        ReflectionHelpers.getField<MutableMap<String, Boolean>>(activity, "isNear")[pairing.laptops().find { it.label == first }!!.id] = true
+        near.complete(true to false)
         pairing.select(pairing.laptops().find { it.label == third }!!.id, automatic = true)
         pair("Library")
-        ReflectionHelpers.callInstanceMethod<Any>(activity, "showPage")
         clock.idle()
         assertSame("the row stays under the finger", row, rows.getChildAt(0))
         assertTrue(row.translationY > 0)
@@ -408,6 +434,169 @@ class SetupScreenTest {
         touch(MotionEvent.ACTION_UP, edge)
         assertEquals(first, names().last())
         assertEquals(names(), order)
+    }
+
+    // The test of each computer
+
+    private fun state(name: String) = row(names().indexOf(name)).substringAfter("\n").trim()
+    private fun id(name: String) = pairing.laptops().single { it.label == name }.id
+    private fun seconds(count: Long) = clock.idleFor(Duration.ofSeconds(count))
+
+    @Test fun theOpenPageTestsAllComputers() {
+        val start = CompletableDeferred<Unit>()
+        val answers = mapOf("Attic" to (true to false), "Studio" to (false to true), "Office" to (true to true), "Old" to null)
+        answer = {
+            start.await()
+            when (it) {
+                "Busy" -> throw LaptopException("busy")
+                "Older" -> throw LaptopException("update")
+                "Off" -> throw NoAnswerException()
+                "Blocked" -> throw NoConnectionException(it)
+                else -> answers.getValue(it)
+            }
+        }
+        val names = answers.keys + listOf("Busy", "Older", "Off", "Blocked")
+        names.forEach(::pair)
+        val before = pairing.laptops()
+        open("COMPUTERS")
+        assertEquals(names, tested.toSet())
+        assertTrue(names.all { state(it) == "Checking…" })
+        start.complete(Unit)
+        clock.idle()
+        assertEquals(mapOf("Attic" to "Nearby", "Studio" to "Over Tailscale", "Office" to "Nearby", "Old" to "Connected",
+            "Busy" to "Connected", "Older" to "Connected", "Off" to "Not connected", "Blocked" to "Not connected"), names.associateWith(::state))
+        seconds(60)
+        assertEquals("the order and the choices stay", before, pairing.laptops())
+        assertEquals("a test sends no sound", 0, NoConnection.count)
+        assertFalse(isShown(R.id.main) || isShown(R.id.result) || isShown(R.id.try_field))
+    }
+
+    @Test fun aComputerThatFailsIsTestedUntilItAnswers() {
+        var isOn = false
+        answer = { if (it == "Attic" || isOn) true to false else throw NoAnswerException() }
+        listOf("Attic", "Studio").forEach(::pair)
+        open("COMPUTERS")
+        assertEquals("Not connected", state("Studio"))
+        val row = rows.getChildAt(1)
+        clock.idleFor(Duration.ofMillis(4_900))
+        assertEquals(2, tested.size)
+        clock.idleFor(Duration.ofMillis(200))
+        assertEquals("five seconds later", 3, tested.size)
+        seconds(50)
+        assertEquals(13, tested.size)
+        assertSame("the same state is not drawn again", row, rows.getChildAt(1))
+        isOn = true
+        seconds(5)
+        assertEquals("Nearby", state("Studio"))
+        seconds(60)
+        assertEquals("it answered", 14, tested.size)
+        assertEquals("the other one answered at once", 1, tested.count { it == "Attic" })
+    }
+
+    @Test fun aSlowTestIsAloneAndTheNextOneWaits() {
+        var running = 0
+        answer = {
+            assertEquals("one test at a time", 1, ++running)
+            delay(30_000)
+            running--
+            throw NoAnswerException()
+        }
+        pair("Studio")
+        open("COMPUTERS")
+        seconds(34)
+        assertEquals(1, tested.size)
+        seconds(2)
+        assertEquals(2, tested.size)
+    }
+
+    /** A test that still runs must end, and no other one may start. */
+    private fun assertStops(stop: () -> Unit) {
+        var running = 0
+        answer = {
+            if (it == "Off") throw NoAnswerException()
+            running++
+            try {
+                awaitCancellation()
+            } finally {
+                running--
+            }
+        }
+        listOf("Studio", "Off").forEach(::pair)
+        open("COMPUTERS")
+        assertEquals(1, running)
+        stop()
+        clock.idle()
+        assertEquals("the running test ends", 0, running)
+        tested.clear()
+        seconds(60)
+        assertEquals("no new test", emptyList<String>(), tested)
+    }
+
+    @Test fun theTestsStopOnTheSetupPage() {
+        assertStops { tap(activity.findViewById(R.id.keyboard_setup)) }
+        back()
+        assertEquals("the list tests again", setOf("Studio", "Off"), tested.toSet())
+    }
+
+    @Test fun theTestsStopInHome() = assertStops { tap(rows.getChildAt(0).findViewById(R.id.name)) }
+
+    /** Another app opens, or the screen goes off. */
+    @Test fun theTestsStopWhenThePageIsNotVisible() {
+        assertStops { controller.pause().stop() }
+        controller.restart().start().resume()
+        clock.idle()
+        assertEquals("the list tests again", setOf("Studio", "Off"), tested.toSet())
+        assertEquals("Checking…", state("Studio"))
+    }
+
+    @Test fun theTestsStopDuringADictation() {
+        assertStops { PhoneSpeech.hold() }
+        assertEquals("the status stays", "Not connected", state("Off"))
+        PhoneSpeech.release()
+        clock.idle()
+        assertEquals("the tests go on", setOf("Studio", "Off"), tested.toSet())
+    }
+
+    @Test fun aComputerThatAnsweredIsNotTestedAfterADictation() {
+        answer = { true to false }
+        pair("Studio")
+        open("COMPUTERS")
+        PhoneSpeech.hold()
+        seconds(1)
+        PhoneSpeech.release()
+        seconds(60)
+        assertEquals(1, tested.size)
+    }
+
+    @Test fun aComputerThatForgotThisPhoneIsNotTestedAgain() {
+        answer = { throw UnknownPhoneException(it) }
+        pair("Studio")
+        open("COMPUTERS")
+        assertEquals("Pair again", state("Studio"))
+        seconds(60)
+        assertEquals(1, tested.size)
+    }
+
+    @Test fun onlyANewComputerIsTested() {
+        answer = { throw NoAnswerException() }
+        listOf("Attic", "Studio").forEach(::pair)
+        open("COMPUTERS")
+        answer = { awaitCancellation() }
+        seconds(5)
+        tested.clear()
+        // A test can save a new Tailscale address.
+        pairing.rememberRoute(id("Attic"), "100.72.1.1:42160")
+        pairing.rename(id("Studio"), "Desk")
+        pair("Library")
+        ReflectionHelpers.callInstanceMethod<Any>(activity, "showPage")
+        clock.idle()
+        assertEquals("the others are not tested again", listOf("Library"), tested)
+        assertEquals("Not connected", state("Desk"))
+        menu(names().indexOf("Desk"), "Remove")
+        ShadowAlertDialog.getLatestAlertDialog().getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+        clock.idle()
+        assertEquals(setOf(id("Attic"), id("Library")), ReflectionHelpers.getField<Map<String, *>>(activity, "tests").keys)
+        assertEquals(listOf("Library"), tested)
     }
 
     @Test fun oneComputerHasNoHandle() {

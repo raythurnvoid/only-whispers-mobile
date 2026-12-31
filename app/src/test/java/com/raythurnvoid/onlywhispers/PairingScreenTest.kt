@@ -87,10 +87,10 @@ class PairingScreenTest {
         assertEquals(scan, bounds(page, R.id.scan))
     }
 
-    @Test fun connectionResultDoesNotMoveTheButtons() {
+    @Test fun aNewStatusDoesNotMoveTheButtons() {
         val page = activity.findViewById<ViewGroup>(R.id.setup)
         page.findViewById<View>(R.id.one).visibility = View.GONE
-        page.findViewById<TextView>(R.id.main).setText(R.string.test)
+        page.findViewById<View>(R.id.main).visibility = View.GONE
         page.findViewById<View>(R.id.add).visibility = View.VISIBLE
         val list = page.findViewById<LinearLayout>(R.id.list)
         val address = EndpointAddr(SecretKey.generate().public(), null, listOf("192.0.2.5:42158"))
@@ -102,27 +102,14 @@ class PairingScreenTest {
             show.invoke(activity, list, listOf(laptop))
         }
         refresh()
-        val test = bounds(page, R.id.main)
         val add = bounds(page, R.id.add)
-        // The Tailscale hint wraps on a narrow phone.
         @Suppress("UNCHECKED_CAST")
-        val nearby = MainActivity::class.java.getDeclaredField("isNear").apply { isAccessible = true }
-            .get(activity) as MutableMap<String, Boolean>
-        nearby[laptop.id] = false
-        refresh()
-        assertEquals(test, bounds(page, R.id.main))
-        assertEquals(add, bounds(page, R.id.add))
-        val result = page.findViewById<TextView>(R.id.result)
-        result.setText(R.string.offline)
-        result.visibility = View.VISIBLE
-        assertEquals(test, bounds(page, R.id.main))
-        assertEquals(add, bounds(page, R.id.add))
-        nearby[laptop.id] = true
-        refresh()
-        result.setText(R.string.test_both)
-        page.findViewById<TextView>(R.id.main).setText(R.string.test_again)
-        page.findViewById<View>(R.id.try_field).visibility = View.VISIBLE
-        assertEquals(test, bounds(page, R.id.main))
-        assertEquals(add, bounds(page, R.id.add))
+        val states = MainActivity::class.java.getDeclaredField("states").apply { isAccessible = true }
+            .get(activity) as MutableMap<String, Int>
+        for (state in listOf(R.string.is_near, R.string.over_tailscale, R.string.connected, R.string.not_connected, R.string.pair_action)) {
+            states[laptop.id] = state
+            refresh()
+            assertEquals(activity.getString(state), add, bounds(page, R.id.add))
+        }
     }
 }

@@ -50,9 +50,8 @@ class TakeReplyTest {
 
     @Test fun onlyAppTakesAskForParts() {
         val keyboard = """{"v":1,"audio":"pcm_s16le","rate":16000,"channels":1,"language":"auto"}"""
-        assertEquals(keyboard, Laptop.soundHeader(null, false).toString())
-        assertEquals(JSONObject(keyboard).put("test", true).toString(), Laptop.soundHeader(null, true).toString())
-        val app = Laptop.soundHeader(id, false)
+        assertEquals(keyboard, Laptop.soundHeader(null).toString())
+        val app = Laptop.soundHeader(id)
         assertEquals("app", app.getString("origin"))
         assertEquals(id, app.getString("id"))
         assertEquals("ask for parts", 1, app.optInt("replyParts"))

@@ -84,11 +84,10 @@ class Laptop private constructor(
         get() = connection.paths().firstOrNull { it.isSelected }?.let { if (it.isRelay) "relay" else "direct" } ?: "none"
 
     /** Sends the sound while it is recorded. The text comes after the end of the sound. */
-    suspend fun dictate(sound: ReceiveChannel<ByteArray>, test: Boolean = false): String =
-        dictate({ sound }, test, null)
+    suspend fun dictate(sound: ReceiveChannel<ByteArray>): String = dictate({ sound }, null)
 
-    private suspend fun dictate(sound: suspend () -> ReceiveChannel<ByteArray>, test: Boolean, pairing: Pairing?): String {
-        val reply = sendSound(sound, test = test)
+    private suspend fun dictate(sound: suspend () -> ReceiveChannel<ByteArray>, pairing: Pairing?): String {
+        val reply = sendSound(sound)
         if (reply.has("error")) throw LaptopException(reply.getString("error"))
         val text = reply.getString("text")
         pairing?.rememberRoute(paired.id, Tailscale.endpoint(reply.opt("tailscale")))
@@ -98,11 +97,10 @@ class Laptop private constructor(
     internal suspend fun sendSound(
         sound: suspend () -> ReceiveChannel<ByteArray>,
         take: String? = null,
-        test: Boolean = false,
         onStop: () -> Unit = {},
     ): JSONObject = try {
         val (send, recv) = openStream()
-        send.sendMessage(soundHeader(take, test))
+        send.sendMessage(soundHeader(take))
         for (part in sound()) send.writeAll(part)
         send.finish()
         onStop()
@@ -262,13 +260,12 @@ class Laptop private constructor(
         private const val PAIRING = "only-whispers/pair/1"
         private const val PAIRING_NEAR = "only-whispers/pair-near/1"
 
-        internal fun soundHeader(take: String?, test: Boolean) = JSONObject()
+        internal fun soundHeader(take: String?) = JSONObject()
             .put("v", 1)
             .put("audio", "pcm_s16le")
             .put("rate", SAMPLE_RATE)
             .put("channels", 1)
             .put("language", "auto").apply {
-                if (test) put("test", true)
                 if (take != null) put("origin", "app").put("id", take).put("replyParts", 1)
             }
 
@@ -387,7 +384,7 @@ class Laptop private constructor(
                         val current = path.computer.current(pairing.laptops())
                         started = true
                         start(current)
-                    }, false, pairing)
+                    }, pairing)
                 } catch (error: Exception) {
                     if (started || error !is LostSoundException && error !is IrohException) throw error
                     return null
@@ -525,7 +522,7 @@ class Laptop private constructor(
             throw silent?.let { NoConnectionException(it) } ?: NoAnswerException()
         }
 
-        // This is the explicit connection check, never a background probe.
+        // Only for the open computer list, never a background probe. It sends no sound.
         // The receiver reports where the first packet of each connection arrived.
         internal suspend fun checkRoutes(context: Context, pairing: Pairing, chosen: PairedLaptop): Pair<Boolean, Boolean>? {
             val key = pairing.phoneKey()
@@ -533,7 +530,7 @@ class Laptop private constructor(
             val reply = try {
                 laptop.checkVersion(route = true)
             } catch (error: LaptopException) {
-                // Only an explicit rejection from an older peer can use the legacy check.
+                // An older peer cannot tell its route.
                 if (error.code == "update" && chosen.tailscale == null) return null
                 throw error
             } finally {

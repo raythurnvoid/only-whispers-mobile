@@ -66,8 +66,8 @@ internal object PhoneSpeech {
     private var install: Job? = null
     private val installing = Mutex()
     private var freeing: Job? = null
-    /** Takes that can still need the model. */
-    private val takes = MutableStateFlow(0)
+    /** The running takes of both keyboards. They can still need the model. */
+    val takes = MutableStateFlow(0)
 
     /** Reads what the last run of the app left. Each part of the app calls it when it opens. */
     fun open(context: Context) {

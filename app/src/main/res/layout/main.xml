@@ -104,7 +104,6 @@
                 style="@style/Reading"
                 android:layout_marginHorizontal="18dp"
                 android:accessibilityLiveRegion="polite"
-                android:drawablePadding="8dp"
                 android:gravity="center"
                 android:paddingVertical="8dp"
                 android:visibility="gone" />

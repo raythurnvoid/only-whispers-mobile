@@ -5,11 +5,11 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.Dialog
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import android.os.SystemClock
 import android.provider.Settings
 import android.text.Editable
 import android.text.SpannableStringBuilder
@@ -40,7 +40,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /** Home, the computer list and the setup page. */
@@ -48,8 +51,6 @@ class MainActivity : Activity() {
     private val scope = MainScope()
     private lateinit var pairing: Pairing
     private var scanning: Job? = null
-    private var testing: Job? = null
-    private var looking: Job? = null
     private var detail: Dialog? = null
     private lateinit var home: LibraryScreen
     private var pickerBinding: String? = null
@@ -62,8 +63,11 @@ class MainActivity : Activity() {
     private var phoneRow: View? = null
     /** The row under the finger. The list does not change until the finger lifts. */
     private var dragged: View? = null
-    /** What the last search said, by the ID of the laptop. */
-    private val isNear = mutableMapOf<String, Boolean>()
+    private val checkRoutes: suspend (Context, Pairing, PairedLaptop) -> Pair<Boolean, Boolean>? = Laptop.Companion::checkRoutes
+    /** The tests of the open page, by the ID of the computer. */
+    private val tests = mutableMapOf<String, Job>()
+    /** The text of the last test, by the ID of the computer. */
+    private val states = mutableMapOf<String, Int>()
 
     private class Step(val name: Int, val why: Int, val picture: Int, val button: Int, val isDone: Boolean, val start: () -> Unit)
 
@@ -170,7 +174,6 @@ class MainActivity : Activity() {
         findViewById<View>(R.id.library).show(false)
         findViewById<View>(R.id.setup).show(true)
         showPage()
-        look()
     }
 
     private fun openHome(manual: Boolean = false) {
@@ -185,8 +188,7 @@ class MainActivity : Activity() {
         if (selected == null && laptops.isEmpty()) keyboardSetup = true
         if (selected == null || !localNetworkAllowed()) return chooseComputer()
         listFromKeyboard = false
-        looking?.cancel()
-        testing?.cancel()
+        testAll(emptyList())
         keyboardSetup = false
         findViewById<View>(R.id.setup).show(false)
         findViewById<View>(R.id.library).show(true)
@@ -251,10 +253,9 @@ class MainActivity : Activity() {
         dragged = null
         home.leave()
         scanning?.cancel()
-        testing?.cancel()
-        looking?.cancel()
         detail?.dismiss()
         showResult("")
+        testAll(emptyList())
         super.onStop()
     }
 
@@ -317,7 +318,8 @@ class MainActivity : Activity() {
         findViewById<View>(R.id.add).show(!keyboardSetup && laptops.isNotEmpty() && localNetworkAllowed())
         findViewById<View>(R.id.keyboard_setup).show(!keyboardSetup)
         findViewById<View>(R.id.return_home).show(chosen != null && localNetworkAllowed())
-        findViewById<View>(R.id.main).show(keyboardSetup || next != null || chosen != null)
+        findViewById<View>(R.id.main).show(keyboardSetup || next != null)
+        testAll(if (keyboardSetup || next != null) emptyList() else laptops)
         when {
             keyboardSetup -> {
                 steps.forEachIndexed { i, step ->
@@ -332,18 +334,10 @@ class MainActivity : Activity() {
             else -> showLaptops(list, laptops)
         }
         if (next != null) return button(next.button, next.start)
-        if (keyboardSetup) return button(R.string.start_dictating, ::startDictating)
-        if (chosen == null) return
-        val isTested = findViewById<View>(R.id.try_field).visibility == View.VISIBLE
-        button(if (isTested) R.string.test_again else R.string.test) {
-            if (testing?.isActive != true) testing = scope.launch { test() }
-        }
+        if (keyboardSetup) button(R.string.start_dictating, ::startDictating)
     }
 
     private fun button(text: Int, action: () -> Unit) = findViewById<Button>(R.id.main).run {
-        val isPlain = text == R.string.test || text == R.string.test_again
-        setBackgroundResource(if (isPlain) R.drawable.stone_button else R.drawable.primary_button)
-        if (isPlain) setTextColor(getColor(R.color.ink)) else setTextColor(0xfffffaf3.toInt())
         setText(text)
         setOnClickListener { action() }
     }
@@ -450,9 +444,14 @@ class MainActivity : Activity() {
         for ((index, laptop) in order.withIndex()) {
             val row = layoutInflater.inflate(R.layout.laptop, list, false)
             row.findViewById<RadioButton>(R.id.status_space).text =
-                twoLines(laptop.label, state(laptop, nearby = false), R.drawable.away)
+                twoLines(laptop.label, getString(R.string.over_tailscale), R.drawable.away)
             row.findViewById<RadioButton>(R.id.name).run {
-                text = twoLines(laptop.label, state(laptop), sign(laptop))
+                val state = states[laptop.id]
+                text = twoLines(laptop.label, getString(state ?: R.string.looking), when (state) {
+                    null -> 0
+                    R.string.not_connected, R.string.pair_action -> R.drawable.away
+                    else -> R.drawable.here
+                })
                 isChecked = laptop.selected
                 setOnClickListener {
                     if (pairing.select(laptop.id)) openHome(manual = true) else showResult(getString(R.string.choice_failed))
@@ -534,20 +533,6 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun sign(laptop: PairedLaptop) = when (isNear[laptop.id]) {
-        true -> R.drawable.here
-        false -> R.drawable.away
-        null -> 0
-    }
-
-    private fun state(laptop: PairedLaptop, nearby: Boolean? = isNear[laptop.id]) = getString(
-        when (nearby) {
-            true -> R.string.is_near
-            false -> if (laptop.tailscale != null) R.string.not_near_vpn else R.string.not_near
-            null -> if (laptop.address.relayUrl() == null) R.string.looking else R.string.laptop_office
-        },
-    )
-
     private fun menu(button: View, laptop: PairedLaptop) {
         button.visibility = View.VISIBLE
         button.contentDescription = getString(R.string.menu, laptop.label)
@@ -587,15 +572,41 @@ class MainActivity : Activity() {
         append(second)
     }
 
-    /** Asks each laptop if it is near. With a relay it can work from everywhere, so there the answer says nothing. */
-    private fun look() {
-        looking?.cancel()
-        if (!localNetworkAllowed()) return
-        looking = scope.launch {
-            for (laptop in pairing.laptops().filter { it.address.relayUrl() == null }) launch {
-                isNear[laptop.id] = LaptopFinder.find(listOf(laptop.id)).isNotEmpty()
-                showPage()
+    /** Starts and stops tests, so that only these computers have one. */
+    private fun testAll(laptops: List<PairedLaptop>) {
+        for (id in tests.keys - laptops.map { it.id }.toSet()) forget(id)
+        for (laptop in laptops) tests.getOrPut(laptop.id) { scope.launch { test(laptop.id) } }
+    }
+
+    private fun forget(id: String) {
+        tests.remove(id)?.cancel()
+        states.remove(id)
+    }
+
+    /** Tests a computer until it answers, but never during a dictation. It sends no sound and changes no choice. */
+    private suspend fun test(id: String) = PhoneSpeech.takes.map { it == 0 }.distinctUntilChanged().collectLatest { isFree ->
+        while (isFree && (states[id] ?: R.string.not_connected) == R.string.not_connected) {
+            val laptop = pairing.laptops().find { it.id == id } ?: return@collectLatest
+            val state = try {
+                val routes = checkRoutes(this, pairing, laptop)
+                when {
+                    routes == null -> R.string.connected
+                    routes.first -> R.string.is_near
+                    else -> R.string.over_tailscale
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: UnknownPhoneException) {
+                R.string.pair_action
+            } catch (_: LaptopException) {
+                // It is busy or has an old version, but it answered.
+                R.string.connected
+            } catch (_: Exception) {
+                R.string.not_connected
             }
+            // The same state again must not draw the page: TalkBack would lose its place.
+            if (states.put(id, state) != state) showPage()
+            delay(RETRY_MS)
         }
     }
 
@@ -608,7 +619,6 @@ class MainActivity : Activity() {
         detail = AlertDialog.Builder(this)
             .setMessage(getString(R.string.remove_laptop, laptop.label))
             .setPositiveButton(R.string.remove) { _, _ ->
-                testing?.cancel()
                 val isRemoved = pairing.remove(laptop.id)
                 if (pairing.laptops().isEmpty() && !listFromKeyboard) keyboardSetup = true
                 showResult(if (isRemoved) "" else getString(R.string.choice_failed))
@@ -621,15 +631,13 @@ class MainActivity : Activity() {
             }
     }
 
-    private fun showResult(text: String, isGood: Boolean = false) {
+    private fun showResult(text: String) {
         findViewById<TextView>(R.id.result).run {
             this.text = text
-            setTextColor(getColor(if (isGood) R.color.laurel else R.color.ink))
-            setCompoundDrawablesRelativeWithIntrinsicBounds(if (isGood) R.drawable.check else 0, 0, 0, 0)
             visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
         }
-        findViewById<View>(R.id.try_field).visibility = if (isGood) View.VISIBLE else View.GONE
-        if (!isGood) findViewById<TextView>(R.id.try_field).text = ""
+        findViewById<View>(R.id.try_field).show(false)
+        findViewById<TextView>(R.id.try_field).text = ""
         showPage()
     }
 
@@ -687,13 +695,14 @@ class MainActivity : Activity() {
         try {
             val laptop = Laptop.pair(this, pairing.phoneKey(), scanned, code)
             pairing.add(laptop)
+            // Its last test can be older than this pairing.
+            forget(laptop.id)
             startChecks()
             if (pairingFromKeyboard) return finish()
             if (!keyboardSetup && !listFromKeyboard && pairing.laptops().size == 1) {
                 openHome()
             } else {
                 showResult(getString(R.string.paired, laptop.name))
-                look()
             }
         } catch (error: CancellationException) {
             throw error
@@ -702,54 +711,11 @@ class MainActivity : Activity() {
         }
     }
 
-    /** New laptops can check both routes without sending sound. */
-    private suspend fun test() {
-        showResult(getString(R.string.testing))
-        try {
-            val started = SystemClock.elapsedRealtime()
-            val chosen = pairing.laptops().firstOrNull { it.selected } ?: return
-            val routes = Laptop.checkRoutes(this, pairing, chosen)
-            if (routes != null) {
-                val (local, vpn) = routes
-                isNear[chosen.id] = local
-                val message = when {
-                    local && vpn -> R.string.test_both
-                    vpn -> R.string.test_vpn
-                    else -> R.string.test_local
-                }
-                return showResult(getString(message), isGood = true)
-            }
-            val laptop = Laptop.connect(this, pairing.phoneKey(), listOf(chosen))
-            try {
-                val sound = Channel<ByteArray>(1).apply { trySend(ByteArray(Laptop.SAMPLE_RATE * 2)); close() }
-                try {
-                    laptop.dictate(sound, test = true)
-                } catch (error: LaptopException) {
-                    if (error.code != "no_speech") throw error
-                }
-                val seconds = (SystemClock.elapsedRealtime() - started) / 1000f
-                pairing.putFirst(laptop.paired.id)
-                isNear[laptop.paired.id] = true
-                showResult(getString(R.string.test_result, seconds), isGood = true)
-            } finally {
-                laptop.close()
-            }
-        } catch (error: CancellationException) {
-            throw error
-        } catch (error: Exception) {
-            if (error !is NoAnswerException) {
-                showResult(problemText(error))
-                return look()
-            }
-            pairing.laptops().find { it.selected }?.let { isNear[it.id] = false }
-            showResult(getString(R.string.offline))
-        }
-    }
-
     private companion object {
         const val SCAN = 1
         const val NEAR = 2
         const val RECORD = 3
         const val IMPORT = 4
+        const val RETRY_MS = 5_000L
     }
 }

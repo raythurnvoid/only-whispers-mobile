@@ -15,7 +15,7 @@ The app relay setting stays empty. Tailscale handles its own connections. On Win
 
 The phone requires an active VPN with its own address in the shared range and a matching route. Windows checks the actual destination against the current Tailscale adapter and the sender against the shared range. Both ends still check the paired keys. No search or pairing over Tailscale. If Windows lacks a nearby rule, the receiver may bind only to that adapter with its own active rule and an existing pair. An explicit block wins.
 
-Test connection sends `{"v":1,"op":"routeInfo"}` without audio. The receiver reports the route of the initial packet and the current Tailscale endpoint when available. A nearby success can be followed by one separate VPN check. This says nothing about a later path change within iroh. Only a legacy peer that rejects this request and has no saved VPN route gets the old silence test.
+The open computer list tests each computer. A test sends `{"v":1,"op":"routeInfo"}` and never audio. Five seconds after a failed test the next one starts, until the computer answers. The tests stop during a dictation and when the user leaves the list. They never change the chosen computer or the order. The receiver reports the route of the initial packet and the current Tailscale endpoint when available. A nearby success can be followed by one separate VPN check. This says nothing about a later path change within iroh. A legacy peer that rejects this request is connected, without a route. A computer that no longer knows the phone is not tested again.
 
 Never use n0's relays or n0's address service: use `presetMinimal`, and only the relay from the settings.
 
@@ -125,7 +125,7 @@ When the connection is lost later, the phone shows other texts, see "Cancel and 
   - At most 2 dictations of one phone at the same time. The third one gets the answer `busy`, after its sound. A lost dictation counts too, until the laptop sees it. **Known limit:** a phone that loses two dictations within about 30 seconds gets `busy` for 31 to 33 seconds.
   - One stream for each connection. A second one, two-way or one-way, closes the connection with the reason `one stream`.
   - Both come with code 1. Other ends have code 1 too (`late`, `failed`), so the phone reads the reason, never the code.
-  - The app needs one connection with one stream for each dictation, test and pairing, and closes it at the end. Only one connection test runs at a time. A lost connection counts until the laptop sees it (30 to 35 s).
+  - The app needs one connection with one stream for each dictation, test and pairing, and closes it at the end. Each computer gets only one connection test at a time. A lost connection counts until the laptop sees it (30 to 35 s).
 - When the user removes a phone from the list, close its open connections at once (`closeRemovedPhones()` in the example). Check the list again at each dictation.
 - The phone connects only to the ID of its paired laptop. The answer to a search is only an address to try: every device in the same Wi-Fi can answer. iroh checks the key of the laptop there. So a device in the same Wi-Fi can stop the connection with a wrong answer, but it cannot hear the sound.
 - The relay has its own list with the IDs of all phones and laptops. It refuses all others. The relay cannot read the sound or the text. The list on the relay does **not** replace the list on the laptop.
