@@ -66,7 +66,7 @@ If the phone is too slow, it deletes the model. You can also remove it in **Setu
 A computer gives better text. Know these limits of the phone model:
 
 - In our laptop tests with 125 public recordings, 9.1% of the words were wrong. Clear reading had
-  4% to 10% errors, and everyday recordings of English had 25%. We have no numbers from phones yet.
+  4% to 10% errors, and everyday recordings of English had 25%.
 - These tests told the model the language. The app must find it, and was right for 116 of the 125.
 - It can leave out a sentence without a message. This happened in 1 of 90 test takes with pauses.
 - Use one language in each take. With two, most of the second one is lost.
