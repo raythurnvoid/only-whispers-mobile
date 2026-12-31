@@ -49,7 +49,7 @@ internal object PhoneSpeech {
 
     // Tests replace these.
     var engine: SpeechEngine = TinyAsr
-    var source = "https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/"
+    var source = "https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/"
     var files = listOf(
         ModelFile(SPEECH, 32_201_841, 36_923_569, "7f2dcfcf16abd076769291aff538afa48ae08697c1ec69b90c7b9896f28b2e20"),
         ModelFile(VOICE, 1_936_861, 2_204_103, "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13"),
