@@ -438,7 +438,9 @@ class DictationKeyboard : InputMethodService() {
             mark("pairing")
             laptops = pairing.laptops()
             show(Step.CHECKING)
-            val hasSearched = VoiceService.hasJustSearched()
+            // A computer can still answer after the search of maranza-type.
+            val hasSearched = VoiceService.hasJustSearched() &&
+                laptops.none { ReadyService.current?.state(it.id) == ReadyComputers.State.READY }
             val text = coroutineScope {
                 mark("route")
                 try {

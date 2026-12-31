@@ -515,6 +515,17 @@ class KeyboardPickerTest {
         tap(R.id.cancel)
     }
 
+    @Test fun aComputerThatAnswersLateIsStillUsed() {
+        service(false)
+        pairing.add(studio)
+        checksForMenu()
+        maranzaFoundNothing()
+        open(false)
+        assertEquals("it uses the ready computer", 1, checks.size)
+        assertNull("no Google", ShadowSpeechRecognizer.getLatestSpeechRecognizer())
+        tap(R.id.cancel)
+    }
+
     @Test fun anOldSearchFromMaranzaDoesNotCount() {
         service(false)
         maranzaFoundNothing()

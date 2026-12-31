@@ -111,6 +111,7 @@ class VoiceService : Service() {
         val previous = work
         previous?.cancel()
         take = next
+        searchedAt = null
         work = scope.launch {
             previous?.join()
             try {
