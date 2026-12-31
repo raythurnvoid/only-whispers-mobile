@@ -79,9 +79,9 @@ The keyboard opens a native popup. List ready computers first, current first wit
 | No answer 10 seconds after Stop, plus one tenth of the length of the take | closes the connection without `cancelled` and writes the text itself. The computer can still finish its text and keep it in its history |
 | `no_speech` | shows it. This is an answer |
 
-Without the model, everything is as before. The phone never sends a take again and never uses two texts for one take.
+Without the model, a computer that fails after the recording started ends the take with a message, see "Cancel and lost connections". The phone never sends a take again and never uses two texts for one take.
 
-If no paired receiver answers and the model is not ready, the keyboard checks Google's speech service for the phone language. A supported Google on-device service owns its microphone. Regular Google speech may send audio online. Keep earlier grants and ask for consent before its first use without a grant. Cancel grants nothing. No speech or result from Google goes to a computer or Home.
+If no paired receiver answers, or the computer refuses before the recording, and the model is not ready, the Only Whispers keyboard checks Google's speech service for the phone language. Maranza shows the message instead. A supported Google on-device service owns its microphone. Regular Google speech may send audio online. Keep earlier grants and ask for consent before its first use without a grant. Cancel grants nothing. No speech or result from Google goes to a computer or Home.
 
 **Home and single-computer operations.** These use separate route attempts.
 
@@ -201,7 +201,7 @@ If the laptop cannot tell, it keeps the text. A Cancel can also get lost: when t
 
 Why a close code: after Stop the phone cannot reset its stream any more (iroh answers `ClosedStream`). Its signal "I read no more" gets lost when the connection closes right after it. Both tested. The phone uses one connection for each dictation, so the code is clear.
 
-**What the phone shows.** After Stop it knows from iroh if the laptop got all the sound (`send.stopped()` is `null`, also after the connection is lost).
+**What the phone shows.** After Stop it knows from iroh if the laptop got all the sound (`send.stopped()` is `null`, also after the connection is lost). With a ready speech model, the phone writes the text itself instead of showing one of the connection, `busy` or `failed` errors below.
 
 | Case | Text on the phone | Comes after |
 |---|---|---|
