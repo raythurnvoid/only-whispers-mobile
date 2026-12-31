@@ -99,7 +99,8 @@ answers promptly, it uses the speech model on your phone, or else Google speech.
 ## Google speech in the keyboard
 
 If no computer connects and the speech model is not on your phone, the keyboard looks for
-Google's system speech services. It prefers on-device speech for the phone's language. Wait for
+Google's system speech services. It prefers on-device speech.
+Google writes only in your phone's language. Wait for
 **Listening**. Google can finish when you pause. You can also tap **Stop** or **Cancel**.
 
 The regular Google service may send speech online. **Allow Google** lets it start
