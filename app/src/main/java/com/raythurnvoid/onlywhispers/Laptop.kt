@@ -528,9 +528,13 @@ class Laptop private constructor(
             val laptop = connect(context, pairing.phoneKey(), listOf(chosen))
             val reply = try {
                 laptop.checkVersion(route = true)
+            } catch (error: Exception) {
+                // The computer can close the connection before we even open the stream.
+                throw laptop.libraryError(error)
             } finally {
                 laptop.close()
             }
+            currentCoroutineContext().ensureActive()
             pairing.rememberRoute(chosen.id, Tailscale.endpoint(reply.opt("tailscale")))
             return when (reply.optString("route")) {
                 "local" -> true

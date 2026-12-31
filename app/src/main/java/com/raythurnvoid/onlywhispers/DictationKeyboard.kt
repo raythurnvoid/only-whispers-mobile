@@ -511,6 +511,8 @@ class DictationKeyboard : InputMethodService() {
         val service = GoogleSpeech(this@DictationKeyboard)
         google = service
         var timer: Job? = null
+        // The computer list must also wait while Google has the microphone.
+        PhoneSpeech.hold()
         try {
             service.recognize(
                 allowOnline = {
@@ -542,6 +544,7 @@ class DictationKeyboard : InputMethodService() {
                 ended = { show(Step.WRITING) },
             )
         } finally {
+            PhoneSpeech.release()
             consent = null
             timer?.cancel()
         }

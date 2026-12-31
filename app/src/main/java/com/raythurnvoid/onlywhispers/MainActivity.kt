@@ -35,7 +35,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -525,6 +527,8 @@ class MainActivity : Activity() {
             } catch (_: Exception) {
                 R.string.not_connected
             }
+            // Closing a connection can finish after the page or the test has stopped.
+            currentCoroutineContext().ensureActive()
             // The same state again must not draw the page: TalkBack would lose its place.
             if (states.put(id, state) != state) showPage()
             delay(RETRY_MS)

@@ -17,12 +17,17 @@ import android.widget.PopupMenu
 import android.widget.RadioButton
 import android.widget.ScrollView
 import android.widget.TextView
+import computer.iroh.Connection
+import computer.iroh.Endpoint
 import computer.iroh.EndpointAddr
 import computer.iroh.EndpointTicket
+import computer.iroh.NoHandle
 import computer.iroh.SecretKey
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -48,7 +53,14 @@ import java.time.Duration
 class NoConnection {
     @Implementation suspend fun connect(context: Context, phoneKey: SecretKey, laptops: List<PairedLaptop>): Laptop {
         count++
-        throw NoAnswerException()
+        val laptop = laptops.single()
+        val connection = object : Connection(NoHandle) {
+            override suspend fun openBi(): Nothing = throw NoAnswerException()
+            override fun closeReason() = if (laptop.name == "Busy") "too many" else "unknown device"
+            override fun close(code: Long, reason: ByteArray) {}
+        }
+        return Laptop::class.java.getDeclaredConstructor(PairedLaptop::class.java, Endpoint::class.java, Connection::class.java)
+            .apply { isAccessible = true }.newInstance(laptop, null, connection)
     }
 
     companion object {
@@ -564,6 +576,41 @@ class SetupScreenTest {
         assertEquals("Checking…", state("Studio"))
     }
 
+    private fun openWithLateAnswer(): CompletableDeferred<Unit> {
+        val closed = CompletableDeferred<Unit>()
+        answer = {
+            // Closing the connection finishes even if the page has gone away.
+            withContext(NonCancellable) { closed.await() }
+            true
+        }
+        pair("Studio")
+        open("COMPUTERS")
+        return closed
+    }
+
+    @Test fun aLateAnswerCannotRestartTestsAfterThePageCloses() {
+        val closed = openWithLateAnswer()
+        controller.pause().stop()
+        closed.complete(Unit)
+        clock.idle()
+        assertEquals("no new test after closing", 1, tested.size)
+    }
+
+    @Test fun aLateAnswerIsIgnoredWhenDictationStarts() {
+        val closed = openWithLateAnswer()
+        PhoneSpeech.hold()
+        try {
+            clock.idle()
+            closed.complete(Unit)
+            clock.idle()
+            assertEquals("no late status during dictation", "Checking…", state("Studio"))
+        } finally {
+            PhoneSpeech.release()
+        }
+        clock.idle()
+        assertEquals("test again after dictation", 2, tested.size)
+    }
+
     @Test fun theTestsStopDuringADictation() {
         assertStops { PhoneSpeech.hold() }
         assertEquals("the status stays", "Not connected", state("Off"))
@@ -583,14 +630,18 @@ class SetupScreenTest {
         assertEquals(1, tested.size)
     }
 
-    @Test fun aComputerThatForgotThisPhoneIsNotTestedAgain() {
-        answer = { throw UnknownPhoneException(it) }
-        pair("Studio")
+    private fun closesBeforeTheRequest(name: String, expected: String) {
+        answer = { Laptop.checkRoute(app, pairing, pairing.laptops().single()) }
+        pair(name)
         open("COMPUTERS")
-        assertEquals("Pair again", state("Studio"))
+        assertEquals(expected, state(name))
         seconds(60)
-        assertEquals(1, tested.size)
+        assertEquals("no retry after the computer refused", 1, tested.size)
     }
+
+    @Test fun aComputerThatForgotThisPhoneIsNotTestedAgain() = closesBeforeTheRequest("Studio", "Pair again")
+
+    @Test fun aBusyComputerIsNotTestedAgain() = closesBeforeTheRequest("Busy", "Connected")
 
     @Test fun onlyANewComputerIsTested() {
         answer = { throw NoAnswerException() }
