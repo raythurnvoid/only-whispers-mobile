@@ -302,9 +302,8 @@ class FallbackTest(entry: String) {
         PhoneSpeech.state.value = PhoneSpeech.State(PhoneSpeech.Step.READY)
         val model = File(app.noBackupFilesDir, "speech").apply { mkdirs() }
         engine.answer = { if (model.exists()) "From the phone" else throw IOException() }
-        computer = { null }
+        connected { throw LostSoundException() }
         start()
-        waitFor("listening") { isListening() }
         say(1)
         PhoneSpeech.remove()
         settle()
