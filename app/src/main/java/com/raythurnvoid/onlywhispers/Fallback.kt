@@ -121,7 +121,7 @@ internal suspend fun textFor(take: TakeSound, computer: suspend () -> String?, r
     PhoneSpeech.release()
 }
 
-/** The keyboard of maranza-type waits 30 seconds for the start of a take. */
-private const val SEARCH_MS = 20_000L
+/** For a search without the background checks, and for a computer that connects but does not take the sound. */
+private const val SEARCH_MS = 5_000L
 /** After Stop, a computer gets this time and one tenth of the length of the take. */
 private const val TEXT_MS = 10_000L

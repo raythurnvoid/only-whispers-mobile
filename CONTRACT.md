@@ -64,7 +64,7 @@ In Maranza, a saved order overrides the keyboard choice for future dictations on
 
 **Background checks.** Start the foreground service from the visible app with the keyboard set up or when using the voice keyboard. No boot or automatic restart after Stop. Check on unlock and network or pairing changes. Check again 30 seconds after each answer. Limit a check to 12 seconds. Pause while locked, screen off or offline. Drop the old endpoint and answers when the network or paired routes change. The service never opens the microphone.
 
-On a tap, try the current computer among verified answers up to 45 seconds old. Use the first verified alternative without waiting for a pending check. Allow up to 3 seconds total for service startup, pending answers and new dials. If Android refuses to start the service, check directly at once. If startup is still pending at the deadline, offer a retry without opening the microphone. Limit a dial to 1 second when another computer can still be tried. A failed dial needs a full check before changing the saved computer. These limits end before speech. During computer dictation, only check other computers while the list is open. A choice or service change never moves a recording.
+On a tap, try the current computer among verified answers up to 45 seconds old. Use the first verified alternative without waiting for a pending check. Allow up to 3 seconds total for service startup, pending answers and new dials, or 2 seconds when the speech model on the phone is ready. If Android refuses to start the service, check directly at once. If startup is still pending at the deadline, offer a retry without opening the microphone. Limit a dial to 1 second when another computer can still be tried. A failed dial needs a full check before changing the saved computer. These limits end before speech. During computer dictation, only check other computers while the list is open. A choice or service change never moves a recording.
 
 Each probe sends only `libraryInfo` on the dictation protocol. A v1 reply or an old desktop's explicit `failed` reply confirms a paired receiver, without testing the speech model. Refusal and busy are errors. Close the probe. Each connection allows only one stream. Open a new connection for the winner on the same endpoint. Only start recording after opening the stream and writing its header. A lost connection before recording can move to another checked computer. Never resend sound or repeat a submitted take.
 
@@ -74,7 +74,7 @@ The keyboard opens a native popup. List ready computers first, current first wit
 
 | What happens | What the phone does |
 |---|---|
-| No computer is ready within 20 seconds, or it refuses before the recording | records for its own model |
+| No computer is ready in time, or it refuses before the recording. The time is 2 seconds with background checks. Any search ends after 5 seconds, also a direct one with a relay, or when a computer connects but does not take the sound | records for its own model. A computer that answers later gets no sound |
 | The connection is lost, or the computer answers `busy` or `failed`, after the recording started | lets the user speak on, then writes the text of the whole take itself |
 | No answer 10 seconds after Stop, plus one tenth of the length of the take | closes the connection without `cancelled` and writes the text itself. The computer can still finish its text and keep it in its history |
 | `no_speech` | shows it. This is an answer |

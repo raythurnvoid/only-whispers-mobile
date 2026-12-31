@@ -16,6 +16,7 @@ import computer.iroh.EndpointTicket
 import computer.iroh.SecretKey
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.ReceiveChannel
+import kotlinx.coroutines.delay
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -246,13 +247,61 @@ class FallbackTest(entry: String) {
     @Test fun aSearchWithoutEndGivesWayToThePhone() {
         computer = { awaitCancellation() }
         start()
-        clock.idleFor(Duration.ofMillis(19_900))
+        clock.idleFor(Duration.ofMillis(4_900))
         assertEquals("the computer has its time", 0, recordings())
         clock.idleFor(Duration.ofMillis(200))
         waitFor("listening") { isListening() }
         say(1)
         stop()
         phoneWrites(1)
+    }
+
+    @Test fun aComputerJustBeforeTheLimitKeepsTheTake() {
+        connected { "From the computer" }
+        val answers = computer
+        computer = { start -> delay(4_900); answers(start) }
+        start()
+        clock.idleFor(Duration.ofMillis(4_900))
+        waitFor("listening") { isListening() }
+        say(1)
+        clock.idleFor(Duration.ofSeconds(1))
+        say(2)
+        stop()
+        waitFor("a text") { texts.isNotEmpty() }
+        aSecondLater()
+        assertEquals("the limit ends with the recording", listOf("From the computer"), texts)
+        assertEquals(1, recordings())
+        assertEquals("all sound", listOf(part(1), part(2)).flatMap { it.toList() }, sent.flatMap { it.toList() })
+    }
+
+    @Test fun aComputerJustAfterTheLimitGetsNothing() {
+        connected { "From the computer" }
+        val answers = computer
+        computer = { start -> delay(5_100); answers(start) }
+        start()
+        clock.idleFor(Duration.ofMillis(5_000))
+        waitFor("listening") { isListening() }
+        say(1)
+        clock.idleFor(Duration.ofSeconds(1))
+        assertEquals("no second microphone", 1, recordings())
+        say(2)
+        stop()
+        phoneWrites(1, 2)
+        assertTrue("no sound for the late computer", sent.isEmpty())
+    }
+
+    @Test fun withoutThePhoneModelTheSearchGoesOn() {
+        noPhoneModel()
+        connected { "From the computer" }
+        val answers = computer
+        computer = { start -> delay(8_000); answers(start) }
+        start()
+        clock.idleFor(Duration.ofMillis(8_000))
+        waitFor("listening") { isListening() }
+        say(1)
+        stop()
+        waitFor("a text") { texts.isNotEmpty() }
+        assertEquals(listOf("From the computer"), texts)
     }
 
     @Test fun withoutThePhoneModelNothingIsRecordedHere() {

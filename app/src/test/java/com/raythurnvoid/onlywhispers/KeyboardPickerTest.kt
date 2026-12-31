@@ -394,6 +394,26 @@ class KeyboardPickerTest {
         assertTrue("startup and pending checks share three seconds", tap.isCompleted && !tap.isCancelled)
     }
 
+    @Test fun aReadyPhoneModelShortensTheWait() {
+        pairing.add(studio)
+        checksForMenu { awaitCancellation() }
+        PhoneSpeech.state.value = PhoneSpeech.State(PhoneSpeech.Step.READY)
+        try {
+            val tap = coldTap()
+            clock.idleFor(Duration.ofMillis(1_999))
+            assertFalse("the computer has two seconds", tap.isCompleted)
+            clock.idleFor(Duration.ofMillis(1))
+            assertTrue("then the phone goes on", tap.isCompleted && !tap.isCancelled)
+        } finally {
+            PhoneSpeech.state.value = PhoneSpeech.State(PhoneSpeech.Step.NONE)
+        }
+        val tap = coldTap()
+        clock.idleFor(Duration.ofMillis(2_999))
+        assertFalse("three seconds without the model", tap.isCompleted)
+        clock.idleFor(Duration.ofMillis(1))
+        assertTrue(tap.isCompleted && !tap.isCancelled)
+    }
+
     @Test fun coldStartWithoutAReplyDoesNotSkipTheProbe() {
         pairing.add(studio)
         var failure: Throwable? = null

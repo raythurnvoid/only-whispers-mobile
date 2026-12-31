@@ -247,6 +247,7 @@ class Laptop private constructor(
     companion object {
         const val SAMPLE_RATE = 16_000
         internal const val DIRECT_MS = 3_000L
+        internal const val SHORT_MS = 2_000L
         internal const val RELAY_MS = 8_000L
         // Pairing nearby tries only once. With weak Wi-Fi the first packets can get lost.
         private const val NEAR_MS = 8_000L
@@ -394,7 +395,8 @@ class Laptop private constructor(
                     laptop.close(cancelled = cancelled() || !started)
                 }
             }
-            val deadline = SystemClock.elapsedRealtime() + DIRECT_MS
+            // With a speech model on this phone the user need not wait so long for a computer.
+            val deadline = SystemClock.elapsedRealtime() + if (PhoneSpeech.isReady) SHORT_MS else DIRECT_MS
             val saved = if (ReadyService.start(context)) {
                 // A failed start allows a direct check. A pending start may still open the same connection.
                 withTimeoutOrNull(deadline - SystemClock.elapsedRealtime()) {
