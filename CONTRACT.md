@@ -58,7 +58,7 @@ Never use n0's relays or n0's address service: use `presetMinimal`, and only the
 
 An explicit choice in Home or the keyboard sets both and puts that computer first. Existing pairings start with that selection for both. The keyboard remembers a separate current computer in the encrypted list. When it stops answering, remember the first verified alternative. Do not switch on a pending check or a refusal. Do not move back when the former computer returns. An automatic change leaves Home, the list order and ongoing work alone. Adding a laptop keeps the current choice.
 
-In Maranza, a saved order overrides the keyboard choice for future dictations only. Try verified computers in that order. Keep the order when a computer goes offline. New computers go last. Home and the separate voice keyboard keep their own choices. Only the signed keyboard can read display names and send back a new order by position. Reject an outdated list. No pairing details leave Only Whispers.
+In Maranza, a saved order overrides the keyboard choice for future dictations only. Try verified computers in that order. Keep the order when a computer goes offline. New computers go last. Home and the separate voice keyboard keep their own choices. The user changes the order with **Move up** and **Move down** in the computer list. The action `com.raythurnvoid.onlywhispers.COMPUTERS` opens that list, since version 0.6.0. Only the signed keyboard can read display names and send back a new order by position. Reject an outdated list. No pairing details leave Only Whispers.
 
 **Keyboard.** Search before opening the microphone. A nearby answer is an address hint. Check the computers concurrently on one phone endpoint. Try a nearby hint separately, then give iroh the saved direct addresses and any eligible VPN address in one dial. The saved dial has 3 seconds, or 8 seconds with VPN or relay. A stale nearby hint can add a separate 3-second attempt.
 
@@ -70,7 +70,18 @@ Each probe sends only `libraryInfo` on the dictation protocol. A v1 reply or an 
 
 The keyboard opens a native popup. List ready computers first, current first within that group. Checking, unavailable and disconnected entries are disabled. Opening it before recording cancels the take but leaves background checks running. Choosing or closing it checks again. During recording, changing the destination requires confirming discard and speaking again. Stop ends capture and closes the choice.
 
-If no paired receiver answers, the keyboard checks Google's speech service for the phone language. A supported Google on-device service owns its microphone. Regular Google speech may send audio online. Keep earlier grants and ask for consent before its first use without a grant. Cancel grants nothing. No speech or result from Google goes to a computer or Home.
+**Speech model on the phone.** It is an optional download. When it is installed and passed its speed test, it comes after the computer and before Google, in both keyboards. The phone keeps the sound of a take in memory until its text is there. The computer still gets the sound live.
+
+| What happens | What the phone does |
+|---|---|
+| No computer is ready within 20 seconds, or it refuses before the recording | records for its own model |
+| The connection is lost, or the computer answers `busy` or `failed`, after the recording started | lets the user speak on, then writes the text of the whole take itself |
+| No answer 10 seconds after Stop, plus one tenth of the length of the take | closes the connection without `cancelled` and writes the text itself. The computer can still finish its text and keep it in its history |
+| `no_speech` | shows it. This is an answer |
+
+Without the model, everything is as before. The phone never sends a take again and never uses two texts for one take.
+
+If no paired receiver answers and the model is not ready, the keyboard checks Google's speech service for the phone language. A supported Google on-device service owns its microphone. Regular Google speech may send audio online. Keep earlier grants and ask for consent before its first use without a grant. Cancel grants nothing. No speech or result from Google goes to a computer or Home.
 
 **Home and single-computer operations.** These use separate route attempts.
 
@@ -161,13 +172,13 @@ or
 
 **The phone does not trust the text.** It removes all control characters except the line break, and the signs that turn the direction of the text around. In a field without a class (a terminal) it changes line breaks into spaces, because there a line break is the Enter key and would run the line as a command.
 
-**Where the sound goes.** The phone sends it only to the laptop. When the user chose an online service in Only Whispers (for example Mistral), the laptop sends the sound or the text there. The page "Phone" on the laptop must say this.
+**Where the sound goes.** The phone sends it only to the laptop. The speech model on the phone sends it nowhere. When the user chose an online service in Only Whispers (for example Mistral), the laptop sends the sound or the text there. The page "Phone" on the laptop must say this.
 
 Always send an answer, also for a message that you cannot use. If not, the phone waits. The single answer is at most 1,000,000 bytes. Only an app recording can ask for parts as described below.
 
 **Read the sound to its end before you answer, also for an error** (`busy`, `too_long`, `failed`). The phone reads the answer only after Stop. If the laptop stops reading, the phone cannot send any more after about 39 seconds of sound, and it waits without end. Tested. You can throw the sound away while you read it.
 
-The phone waits 120 seconds for the answer. Speech to text and cleanup together must be faster. If the cleanup is too slow, send the text without cleanup.
+The phone waits 120 seconds for the answer. With its own speech model it waits only 10 seconds plus one tenth of the length of the take. Speech to text and cleanup together must be faster. If the cleanup is too slow, send the text without cleanup.
 
 ### Cancel and lost connections
 

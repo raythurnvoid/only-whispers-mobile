@@ -1,16 +1,18 @@
 # Only Whispers for Android
 
 Use your phone as a voice keyboard. Your computer turns speech into text.
-If no computer answers, the keyboard checks for Google speech on your phone.
+If no computer answers, your phone can write the text itself with a small speech model.
+Without that model, the keyboard checks for Google speech on your phone.
 With a newer desktop app, you can also open recordings, edit transcripts
 and manage Dictionary words from your phone.
 
 ## What you need
 
 - An ARM64 Android phone running Android 10 or later.
-- A computer running [Only Whispers](https://github.com/raythurnvoid/only-whispers/releases/latest).
+- For the best text, a computer running [Only Whispers](https://github.com/raythurnvoid/only-whispers/releases/latest).
   Keep it awake with the app open and speech recognition ready.
-- Both devices on the same local network for pairing.
+  Both devices must be on the same local network for pairing.
+- Without a computer, download the speech model for your phone (38 MB) in **Setup**, or use Google speech.
 
 | Desktop version | Phone features |
 | --- | --- |
@@ -20,31 +22,54 @@ and manage Dictionary words from your phone.
 For a new setup, use desktop 0.1.83 or later.
 For Tailscale, enable it on both devices and connect nearby first.
 
-## Install and pair
+## Install and set up
 
 1. On your phone, open [Android releases](https://github.com/raythurnvoid/only-whispers-mobile/releases/latest).
    Under **Assets**, download the file that ends in `.apk`. The `.sha256` file is a checksum.
    Open the APK. If Android asks, allow installs from that source. You can turn that permission off afterwards.
-2. On the computer, open **Settings → Phone**. Turn on **Dictate on your phone** (0.1.80)
+2. Open Only Whispers on the phone. **Setup** opens. Tap **Turn on** to enable the keyboard in
+   Android's settings. Return to the app and tap **Allow** for the microphone.
+3. Both other rows are optional. **Computer** pairs a computer, see below.
+   **Speech on this phone** downloads the speech model.
+4. Tap **Start dictating** and try it in the text field.
+
+## Pair a computer
+
+1. On the computer, open **Settings → Phone**. Turn on **Dictate on your phone** (0.1.80)
    or **Connect phones** (0.1.83). If you see a Windows Firewall prompt here, choose **Allow**.
    Choose **Pair a phone** and leave that page open.
    On 0.1.80, ignore the old message that the phone app is not public yet.
-3. Open Only Whispers on the phone. Allow local network access if asked.
-   For your first computer, tap **Search or scan a QR code**.
-   To add another, tap the current computer name in Home and choose **Pair another computer**.
-4. Choose your computer. Tap **Codes match** on both devices only if all six digits match.
+2. On the phone, tap **Search** in **Setup**. Allow local network access if asked.
+   To add another computer, tap the current computer name in Home and choose **Pair another computer**.
+3. Choose your computer. Tap **Codes match** on both devices only if all six digits match.
    Or tap **Scan QR code**, allow camera access and scan the code on the computer.
 
 ## Dictate your first message
 
-1. In Home, tap the computer name at the top, then **Keyboard setup**.
-   You can also open **Keyboard setup** before pairing.
-   On desktop 0.1.80, an update message in Home does not block the keyboard.
-2. Tap **Turn on** to enable Only Whispers in Android's keyboard settings.
-   Return to the app and allow microphone access. Skip steps already marked done.
-3. In a notes app, tap a text field. Use Android's keyboard switcher to choose **Only Whispers**.
-   Wait for the keyboard to show the destination and **Listening**. Speak, then tap **Stop**.
+1. In a notes app, tap a text field. Use Android's keyboard switcher to choose **Only Whispers**.
+2. Wait for the keyboard to show the destination and **Listening**. Speak, then tap **Stop**.
    The text goes into the field. If prompted, tap the field again.
+
+To open **Setup** again after pairing, tap the computer name at the top of Home, then **Setup**.
+On desktop 0.1.80, an update message in Home does not block the keyboard.
+
+## Speech on this phone
+
+The speech model ([TinyASR](https://github.com/dkaraush/tinyasr)) is a free, optional download of 38 MB.
+Your speech stays on the phone. The app checks the speed of your phone once, after the download.
+If the phone is too slow, it deletes the model. You can also remove it in **Setup**.
+
+- It writes when no computer is ready. It also takes over when a computer fails during a take or
+  needs too long. Then it uses the recording, so you do not speak again.
+- It knows English, Italian and Portuguese. It finds the language for each take.
+
+A computer gives better text. Know these limits of the phone model:
+
+- In our laptop tests with 125 public recordings, 9.1% of the words were wrong. Clear reading had
+  4% to 10% errors, and everyday recordings of English had 25%. We have no numbers from phones yet.
+- It can leave out a sentence without a message. This happened in 1 of 90 test takes with pauses.
+- Use one language in each take. With two, most of the second one is lost.
+- Very short takes can get the wrong language.
 
 ## Choose a computer
 
@@ -68,12 +93,12 @@ service. If you see its notification, you can also tap **Stop** there.
 
 On a tap, the keyboard can use a ready computer while the current one is still
 connecting. A pending check alone does not change the saved choice. If no computer
-answers promptly, it tries Google speech. Wait for **Listening** before speaking.
+answers promptly, it uses the speech model on your phone, or else Google speech. Wait for **Listening** before speaking.
 
 ## Google speech in the keyboard
 
-If no computer connects, even before pairing, the keyboard looks for Google's system
-speech services. It prefers on-device speech for the phone's language. Wait for
+If no computer connects and the speech model is not on your phone, the keyboard looks for
+Google's system speech services. It prefers on-device speech for the phone's language. Wait for
 **Listening**. Google can finish when you pause. You can also tap **Stop** or **Cancel**.
 
 The regular Google service may send speech online. **Allow Google** lets it start
@@ -86,8 +111,12 @@ Google results go to the text field only. They never become a recording in Home.
 ## Use it from maranza-type
 
 The [maranza-type](https://github.com/raythurnvoid/maranza-type) keyboard can send speech
-to your computer through this app. It stays open while you speak. Its microphone key opens
-this voice keyboard only when no computer answers. No other app can use this connection.
+to your computer through this app. It stays open while you speak. If no computer answers or it
+fails, the speech model on your phone writes the text. Without that model, its microphone key can
+open this voice keyboard. No other app can use this connection.
+
+In the computer list, open the menu of a computer and tap **Move up** or **Move down**.
+Maranza prefers the computers in this order.
 
 ## Where your data goes
 
@@ -98,6 +127,8 @@ Remove phones you no longer trust on the computer before upgrading.
 For computer dictation, audio goes to the computer shown in the keyboard while you speak.
 The computer sends the text back. Its settings control what it saves and whether it
 sends audio or text to online services.
+The speech model on your phone sends nothing. The app downloads it from Hugging Face.
+A recording stays in memory only until its text is there.
 Recordings, edits, word changes and files you import stay with the computer shown in Home.
 Pairing details are encrypted on the phone. Text you copy goes to Android's clipboard.
 

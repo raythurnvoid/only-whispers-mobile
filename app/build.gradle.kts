@@ -12,8 +12,8 @@ android {
         // 29 is the first version with a theme for light and dark.
         minSdk = 29
         targetSdk = 37
-        versionCode = 18
-        versionName = "0.5.9"
+        versionCode = 19
+        versionName = "0.6.0"
         if (project.hasProperty("madeUpSound")) {
             applicationIdSuffix = ".isolated"
             versionNameSuffix = "-made-up-sound"
@@ -22,7 +22,8 @@ android {
     }
     buildTypes {
         release {
-            // Build with -Pemulator to add the files for the Android emulator.
+            // Build with -Pemulator=<folder> for the Android emulator. <folder>/x86_64 has the TinyASR library
+            // (scripts/build-tinyasr.sh). It is not in Git, see THIRD_PARTY.md.
             ndk { abiFilters += if (project.hasProperty("emulator")) "x86_64" else "arm64-v8a" }
         }
     }
@@ -31,6 +32,7 @@ android {
     val sound = if (project.hasProperty("madeUpSound")) "madeUpSound" else "microphone"
     sourceSets["main"].kotlin.srcDir("src/$sound/java")
     sourceSets["main"].resources.srcDir("src/$sound/resources")
+    findProperty("emulator")?.toString()?.ifEmpty { null }?.let { sourceSets["main"].jniLibs.srcDir(it) }
     sourceSets["androidTest"].resources.srcDir("src/madeUpSound/resources")
     // The iroh library also carries its Windows and macOS files. A phone does not need them.
     packaging {
