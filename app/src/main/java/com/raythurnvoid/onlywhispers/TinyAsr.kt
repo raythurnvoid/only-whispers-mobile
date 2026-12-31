@@ -8,13 +8,18 @@ import org.json.JSONArray
 import java.io.File
 import java.io.IOException
 
+/** [start] and [end] are seconds in the sound. A joined word has no space in front. */
+internal class Word(val text: String, val start: Float, val end: Float, val isJoined: Boolean = false)
+
 /** Writes text on the phone. Only one thread may use it. */
 internal interface SpeechEngine {
     /** Does nothing when the model is loaded already. */
     fun load(folder: File)
     /** One of "en", "it" and "pt", or null when it is not sure. */
     fun language(sound: FloatArray): String?
-    fun text(language: String, sound: Sequence<FloatArray>): String
+    fun words(language: String, sound: Sequence<FloatArray>): List<Word>
+    /** The number of samples with speech. */
+    fun speech(sound: FloatArray): Int
     fun free()
 }
 
@@ -34,6 +39,7 @@ internal object TinyAsr : SpeechEngine {
         fun tinylid_set_vad(model: Pointer, voice: ByteArray, size: Long): Int
         fun tinylid_detect(model: Pointer, sound: FloatArray, size: Long, languages: String, language: ByteArray,
             languageSize: Long, probability: FloatByReference): Int
+        fun tinylid_speech(model: Pointer, sound: FloatArray, size: Long, speech: FloatArray): Long
         fun tinylid_free(model: Pointer)
     }
 
@@ -85,19 +91,19 @@ internal object TinyAsr : SpeechEngine {
         return if (found == 1 && probability.value >= SURE) Native.toString(code) else null
     }
 
-    override fun text(language: String, sound: Sequence<FloatArray>): String {
+    override fun words(language: String, sound: Sequence<FloatArray>): List<Word> {
         val error = ByteArray(ERROR_BYTES)
         // One guess at a time (beam 1). More guesses returned no text for some long sentences.
         val file = functions.tinyasr_file_new(models!!, language, 1, error, error.size.toLong())
             ?: throw IOException(Native.toString(error))
-        val text = StringBuilder()
+        val result = mutableListOf<Word>()
         fun read() {
             while (true) {
                 val words = JSONArray(functions.tinyasr_file_next(file)?.getString(0, "UTF-8") ?: return)
                 for (i in 0 until words.length()) {
                     val word = words.getJSONObject(i)
-                    if (text.isNotEmpty() && !word.optBoolean("join")) text.append(' ')
-                    text.append(word.getString("text"))
+                    result += Word(word.getString("text"), word.getDouble("start").toFloat(), word.getDouble("end").toFloat(),
+                        word.optBoolean("join"))
                 }
             }
         }
@@ -111,8 +117,11 @@ internal object TinyAsr : SpeechEngine {
         } finally {
             functions.tinyasr_file_free(file)
         }
-        return text.toString()
+        return result
     }
+
+    override fun speech(sound: FloatArray) =
+        functions.tinylid_speech(languages!!, sound, sound.size.toLong(), FloatArray(sound.size)).toInt()
 
     override fun free() {
         models?.let(functions::tinyasr_free)

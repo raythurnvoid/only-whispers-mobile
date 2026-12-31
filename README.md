@@ -69,7 +69,9 @@ A computer gives better text. Know these limits of the phone model:
   4% to 10% errors, European Portuguese 13.5%, and everyday recordings of English 25%.
 - These tests told the model the language. The app must find it, and was right for 120 of the 125.
 - Speak close to the phone. Quiet speech gives more wrong words.
-- It can leave out a sentence without a message. This happened in 1 of 90 test takes with pauses.
+- It can still leave out a sentence without a message, mostly with quiet speech or in the middle of a
+  take. In our laptop tests with pauses between sentences this happened in 6 of 420 quiet takes, and
+  in none of 420 takes with normal sound.
 - Use one language in each take. With two, most of the second one is lost.
 - Very short takes can get the wrong language.
 

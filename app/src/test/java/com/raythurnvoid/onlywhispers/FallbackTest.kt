@@ -49,17 +49,24 @@ internal class TestEngine : SpeechEngine {
     val heard = CopyOnWriteArrayList<List<Float>>()
     val languages = CopyOnWriteArrayList<String>()
     @Volatile var isLoaded = false
+    /** The words of each try with their times. Without it, [answer] fills all of the sound. */
+    var words: (() -> List<Word>)? = null
+    /** The seconds of speech in a piece of sound. */
+    var speech: (List<Float>) -> Float = { 0f }
     override fun load(folder: File) {
         loadError?.let { throw it }
         isLoaded = true
     }
     override fun language(sound: FloatArray) = language
-    override fun text(language: String, sound: Sequence<FloatArray>): String {
+    override fun speech(sound: FloatArray) = (speech(sound.toList()) * Laptop.SAMPLE_RATE).toInt()
+    override fun words(language: String, sound: Sequence<FloatArray>): List<Word> {
         check(isLoaded)
         languages += language
         gate?.await()
         heard += sound.toList().flatMap { it.toList() }
-        return answer()
+        words?.let { return it() }
+        val end = heard.last().size / Laptop.SAMPLE_RATE.toFloat()
+        return answer().split(' ').filter { it.isNotBlank() }.map { Word(it, 0f, end) }
     }
     override fun free() { isLoaded = false }
 }
@@ -628,6 +635,23 @@ class FallbackTest(entry: String) {
         aSecondLater()
         assertEquals("the computer deletes its text", listOf(true), discards)
         assertTrue(texts.isEmpty() && problems.isEmpty() && engine.heard.isEmpty())
+    }
+
+    @Test fun cancelWhileThePhoneWritesAMissingSentenceGivesNoText() {
+        val gate = CountDownLatch(1)
+        engine.speech = { 2f }
+        engine.words = { engine.gate = gate; listOf(Word("One", 0f, 1f)) }
+        computer = { null }
+        start()
+        waitFor("listening") { isListening() }
+        say(*IntArray(40) { 1 })
+        stop()
+        waitFor("the phone writes the missing part") { engine.languages.size == 2 }
+        cancel()
+        gate.countDown()
+        aSecondLater()
+        assertTrue("no late text", texts.isEmpty() && problems.isEmpty())
+        assertEquals("the second try stops", 1, engine.heard.size)
     }
 
     @Test fun cancelWhileThePhoneWritesGivesNoText() {

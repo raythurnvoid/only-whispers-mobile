@@ -275,6 +275,64 @@ class PhoneSpeechTest {
         assertEquals("only the start is written in all languages", listOf(30, 30, 30, 40), engine.heard.map { it.size / 16_000 })
     }
 
+    /** Each second of sound has its own value. The engine finds [first] in all of it, and then [again] in the missing part. */
+    private fun write(seconds: Int, first: List<Word>, vararg again: List<Word>): String {
+        PhoneSpeech.state.value = PhoneSpeech.State(PhoneSpeech.Step.READY)
+        engine.words = { if (engine.heard.size == 1) first else again[engine.heard.size - 2] }
+        val take = TakeSound()
+        for (second in 0 until seconds) repeat(10) { take.add(ByteArray(3_200) { if (it % 2 == 1) (second + 1).toByte() else 0 }) }
+        return runBlocking { PhoneSpeech.text(take) }
+    }
+    /** The seconds that the engine heard in try [number]. */
+    private fun secondsOf(number: Int) = engine.heard[number].map { (it * 128).toInt() - 1 }.distinct()
+    private val sentence = listOf(Word("A", 0f, 1f), Word("sentence.", 1f, 2f))
+
+    @Test fun aMissingSentenceInTheMiddleIsWrittenAgain() {
+        engine.speech = { 2f }
+        assertEquals("One A sentence. Two", write(10, listOf(Word("One", 0f, 3f), Word("Two", 7f, 10f)), sentence))
+        assertEquals("only the missing part", (3..6).toList(), secondsOf(1))
+        assertEquals("the same language", listOf("en", "en"), engine.languages.toList())
+    }
+
+    @Test fun aMissingSentenceAtTheEndIsWrittenAgain() {
+        engine.speech = { 2f }
+        assertEquals("One A sentence.", write(10, listOf(Word("One", 0f, 6f)), sentence))
+        assertEquals((6..9).toList(), secondsOf(1))
+    }
+
+    @Test fun aMissingSentenceAtTheStartIsWrittenAgain() {
+        engine.speech = { 2f }
+        assertEquals("A sentence. One", write(10, listOf(Word("One", 4f, 10f)), sentence))
+        assertEquals((0..3).toList(), secondsOf(1))
+    }
+
+    @Test fun aTakeWithoutAGapIsWrittenOnce() {
+        engine.speech = { fail("no gap to look at"); 0f }
+        assertEquals("One Two", write(10, listOf(Word("One", 1f, 4f), Word("Two", 5f, 9f))))
+        assertEquals(1, engine.heard.size)
+    }
+
+    @Test fun aLongSilenceIsNotWritten() {
+        val pieces = mutableListOf<Int>()
+        engine.speech = { pieces += it.size / Laptop.SAMPLE_RATE; 0.4f }
+        assertEquals("One Two", write(80, listOf(Word("One", 0f, 3f), Word("Two", 78f, 80f))))
+        assertEquals("small pieces", listOf(30, 30, 15), pieces)
+        assertEquals("too little speech to write it", 1, engine.heard.size)
+    }
+
+    @Test fun aMissingSentenceGetsThreeTries() {
+        engine.speech = { 2f }
+        assertEquals("One A sentence.", write(10, listOf(Word("One", 0f, 6f)), emptyList(), emptyList(), sentence))
+        assertEquals("after half a second of silence", listOf(-1) + (6..9), secondsOf(2))
+        assertEquals("louder", 0.2f, engine.heard[3].last(), 0.001f)
+    }
+
+    @Test fun oneNewWordDoesNotChangeTheText() {
+        engine.speech = { 2f }
+        assertEquals("One Two", write(10, listOf(Word("One", 0f, 3f), Word("Two", 7f, 10f)), listOf(Word("Deus", 0f, 1f))))
+        assertEquals("no other try", 2, engine.heard.size)
+    }
+
     @Test fun aSampleSplitByThePipeIsWhole() {
         val sound = ByteArray(1_000) { (it * 7).toByte() }
         val whole = TakeSound().apply { add(sound) }

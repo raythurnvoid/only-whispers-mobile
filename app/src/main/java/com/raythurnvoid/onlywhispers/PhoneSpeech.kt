@@ -244,19 +244,64 @@ internal object PhoneSpeech {
     /** Silence in front and louder sound help only when the engine finds no words at all. */
     private fun write(sound: Sequence<FloatArray>): String {
         val language = language(sound)
-        return engine.text(language, sound).ifBlank {
-            engine.text(language, sequenceOf(FloatArray(Laptop.SAMPLE_RATE / 2)) + sound)
+        val words = engine.words(language, sound)
+        return text(withMissing(words, language, sound)).ifBlank {
+            text(engine.words(language, silence() + sound))
         }.ifBlank {
             val louder = louder(sound)
             // The engine can hear another language in the louder sound, and either one can be right.
-            setOf(language(louder), language).firstNotNullOfOrNull { engine.text(it, louder).ifBlank { null } }.orEmpty()
+            setOf(language(louder), language).firstNotNullOfOrNull { text(engine.words(it, louder)).ifBlank { null } }.orEmpty()
         }.trim()
+    }
+
+    private fun silence() = sequenceOf(FloatArray(Laptop.SAMPLE_RATE / 2))
+
+    private fun text(words: List<Word>) = buildString {
+        for (word in words) {
+            if (isNotEmpty() && !word.isJoined) append(' ')
+            append(word.text)
+        }
+    }
+
+    /** Sometimes the engine leaves out a sentence next to a pause and does not say so. Write speech without words again, alone. */
+    private fun withMissing(words: List<Word>, language: String, sound: Sequence<FloatArray>): List<Word> {
+        if (words.isEmpty()) return words
+        val end = sound.sumOf { it.size } / Laptop.SAMPLE_RATE.toFloat()
+        val result = mutableListOf<Word>()
+        for (word in words + Word("", end, end)) {
+            val from = result.lastOrNull()?.end ?: 0f
+            if (word.start - from >= MISSING_S) {
+                // Pieces of 30 seconds, so a long silence does not need much memory.
+                val speech = generateSequence(from) { it + 30 }.takeWhile { it < word.start }
+                    .sumOf { engine.speech(start(part(sound, it, word.start))) }
+                if (speech >= MISSING_S * Laptop.SAMPLE_RATE) result += missing(language, part(sound, from, word.start))
+            }
+            result += word
+        }
+        return result.dropLast(1)
+    }
+
+    /** One word alone is often wrong. */
+    private fun missing(language: String, sound: Sequence<FloatArray>): List<Word> =
+        sequenceOf(sound, silence() + sound, louder(sound)).map { engine.words(language, it) }
+            .firstOrNull { it.isNotEmpty() }?.takeIf { it.size > 1 }.orEmpty()
+
+    /** [from] and [to] are seconds. */
+    private fun part(sound: Sequence<FloatArray>, from: Float, to: Float) = sequence {
+        val first = (from * Laptop.SAMPLE_RATE).toInt()
+        val last = (to * Laptop.SAMPLE_RATE).toInt()
+        var at = 0
+        for (part in sound) {
+            if (at >= last) break
+            if (at + part.size > first) yield(part.copyOfRange(maxOf(first - at, 0), minOf(last - at, part.size)))
+            at += part.size
+        }
     }
 
     /** Each take can have another language. When the engine is not sure, the language with the most words wins. */
     private fun language(sound: Sequence<FloatArray>) = engine.language(start(sound))
         ?: LANGUAGES.sortedByDescending { it == Locale.getDefault().language }.maxBy { language ->
-            engine.text(language, startParts(sound)).split(' ').count { it.isNotBlank() }
+            engine.words(language, startParts(sound)).count { !it.isJoined }
         }
 
     /** The first 30 seconds are enough to choose, so a long take is not slow. */
@@ -342,4 +387,6 @@ internal object PhoneSpeech {
     private const val FREE_MS = 60_000L
     /** -14 dB. Quieter gave no text for some recordings of a Pixel 6 Pro. */
     private const val VOICE_LEVEL = 0.2
+    /** With 1 second, some test takes got a wrong word. */
+    private const val MISSING_S = 1.5f
 }
