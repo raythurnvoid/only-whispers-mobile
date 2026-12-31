@@ -17,11 +17,7 @@ fun Context.problemText(error: Exception): String = when (error) {
     is LostPairingException -> getString(R.string.lost_pairing)
     is LostSoundException -> getString(R.string.lost_say_again)
     is NoTextException -> getString(
-        when {
-            !error.connectionLost -> R.string.too_slow
-            error.laptopHasSound -> R.string.lost_text_is_there
-            else -> R.string.lost_look_for_text
-        },
+        if (error.connectionLost && error.laptopHasSound) R.string.lost_text_is_there else R.string.lost_look_for_text,
         error.laptop,
     )
     is NoWordsException -> getString(R.string.no_words_heard)

@@ -23,7 +23,7 @@
     <string name="google_prompt">Use Google automatically?</string>
     <string name="google_explain">Google may send your speech online</string>
     <string name="google_allow">Allow Google</string>
-    <string name="google_missing">Google speech unavailable.\nOpen Only Whispers on your computer</string>
+    <string name="google_missing">Google speech unavailable.\nSet up speech in Only Whispers</string>
     <string name="google_language">Language unavailable.\nCheck Google’s speech languages</string>
     <string name="google_failed">Google speech failed</string>
     <string name="google_part">Google heard only part of this</string>
@@ -50,7 +50,6 @@
     <string name="lost_say_again">Connection lost</string>
     <string name="lost_text_is_there">Your text is on %1$s</string>
     <string name="lost_look_for_text">Check %1$s for your text</string>
-    <string name="too_slow">%1$s is slow. Check there for your text</string>
     <string name="no_speech">The computer heard no words</string>
     <string name="busy">The computer is busy</string>
     <string name="microphone_failed">The microphone did not work</string>

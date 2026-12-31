@@ -41,7 +41,7 @@
     <string name="no_words">This Dictionary is empty</string>
     <string name="added_words">Added %1$d. Skipped %2$d repeats</string>
     <string name="single_word">Enter one word or phrase</string>
-    <string name="invalid_word">Check the words</string>
+    <string name="invalid_word">Enter a word</string>
     <string name="word_duplicate">Already in your Dictionary</string>
     <string name="new_transcript">New transcript</string>
     <string name="newer">New transcripts</string>

@@ -813,6 +813,7 @@ class KeyboardPickerTest {
         open(false)
         assertNull(ShadowSpeechRecognizer.getLatestSpeechRecognizer())
         assertEquals("Google speech unavailable", status)
+        assertEquals("Set up speech in Only Whispers", view.findViewById<TextView>(R.id.more).text.toString())
     }
 
     @Test fun unsupportedLanguageNeverStarts() {

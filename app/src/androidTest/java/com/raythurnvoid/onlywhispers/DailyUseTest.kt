@@ -89,12 +89,13 @@ class DailyUseTest {
             LaptopException("something new"),
             NoTextException("My laptop", connectionLost = true, laptopHasSound = true),
             NoTextException("My laptop", connectionLost = true, laptopHasSound = false),
-            NoTextException("My laptop", connectionLost = false, laptopHasSound = true),
             NoConnectionException("Home"),
         ).map { context.problemText(it) }
         assertEquals(texts.size, texts.toSet().size)
         assertEquals("Your text is on My laptop", texts[9])
         assertEquals("Check My laptop for your text", texts[10])
+        val slow = NoTextException("My laptop", connectionLost = false, laptopHasSound = true)
+        assertEquals("a slow laptop has the same text", texts[10], context.problemText(slow))
         // The message of an error can hold an address.
         assertFalse(context.problemText(Exception("192.0.2.1")).contains("192"))
     }
