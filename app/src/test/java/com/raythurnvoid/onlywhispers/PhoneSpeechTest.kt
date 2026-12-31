@@ -157,6 +157,26 @@ class PhoneSpeechTest {
         waitFor(PhoneSpeech.Step.READY)
     }
 
+    @Test fun deletesHalfFilesBeforeItChecksTheSpace() {
+        PhoneSpeech.download(app)
+        waitFor(PhoneSpeech.Step.READY)
+        val half = listOf("${PhoneSpeech.SPEECH}.gz.part", "${PhoneSpeech.LANGUAGE}.new").map { File(folder, it) }
+        half.forEach { it.writeText("half") }
+        File(folder, PhoneSpeech.LANGUAGE).delete()
+        restart()
+        stopAfter = 100
+        gate = CountDownLatch(1)
+        PhoneSpeech.download(app)
+        waitFor(PhoneSpeech.Step.DOWNLOADING) { PhoneSpeech.state.value.percent > 0 }
+        assertTrue("no half file is left", half.none { it.exists() })
+        gate!!.countDown()
+        waitFor(PhoneSpeech.Step.STOPPED)
+        stopAfter = Int.MAX_VALUE
+        PhoneSpeech.download(app)
+        waitFor(PhoneSpeech.Step.READY)
+        assertInstalled()
+    }
+
     @Test fun removeWinsOverADownload() {
         stopAfter = 150_000
         gate = CountDownLatch(1)

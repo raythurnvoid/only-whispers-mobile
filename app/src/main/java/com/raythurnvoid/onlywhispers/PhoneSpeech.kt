@@ -11,6 +11,8 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -63,6 +65,8 @@ internal object PhoneSpeech {
     private var install: Job? = null
     private val installing = Mutex()
     private var freeing: Job? = null
+    /** Takes that can still need the model. */
+    private val takes = MutableStateFlow(0)
 
     /** Reads what the last run of the app left. Each part of the app calls it when it opens. */
     fun open(context: Context) {
@@ -100,6 +104,11 @@ internal object PhoneSpeech {
             val job = coroutineContext.job
             val folder = folder!!.apply { mkdirs() }
             try {
+                // Android can end the app in the middle of a file.
+                for (file in files) {
+                    File(folder, file.name + ".new").delete()
+                    if (File(folder, file.name).exists()) part(folder, file).delete()
+                }
                 if (needsSpace(folder)) return@change show(job, State(Step.FULL))
                 for (file in files) fetch(folder, file) { show(job, State(Step.DOWNLOADING, percent(folder))) }
                 show(job, State(Step.TESTING))
@@ -117,8 +126,19 @@ internal object PhoneSpeech {
         }
     }
 
+    /** Keeps the files until [release]. True when the model is ready. */
+    fun hold(): Boolean {
+        takes.update { it + 1 }
+        return isReady
+    }
+
+    fun release() {
+        takes.update { it - 1 }
+        freeLater()
+    }
+
     fun remove() = change(Step.NONE) {
-        // A take that uses the model ends first.
+        takes.first { it == 0 }
         withContext(worker) { engine.free() }
         folder!!.deleteRecursively()
     }
@@ -276,7 +296,7 @@ internal object PhoneSpeech {
     }
 
     /** The next take often comes soon, so keep the model for a minute. */
-    fun freeLater() {
+    private fun freeLater() {
         if (!isReady) return
         freeing?.cancel()
         freeing = scope.launch {

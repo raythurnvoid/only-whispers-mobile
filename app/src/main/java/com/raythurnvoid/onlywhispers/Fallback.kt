@@ -62,8 +62,11 @@ internal class TakeSound {
  * [computer] gives null when no computer answers before the recording. [recordHere] opens the microphone for this phone.
  */
 internal suspend fun textFor(take: TakeSound, computer: suspend () -> String?, recordHere: suspend () -> Unit): String? = try {
+    val wasReady = PhoneSpeech.hold()
+    // Also when the user removes the model during the take.
+    fun isReady() = wasReady || PhoneSpeech.isReady
     supervisorScope {
-        if (PhoneSpeech.isReady) PhoneSpeech.load()
+        if (wasReady) PhoneSpeech.load()
         val answer = CompletableDeferred<String?>()
         // A failed computer must not end the recording. Closing its connection must not hold up the phone.
         val call = launch {
@@ -76,7 +79,7 @@ internal suspend fun textFor(take: TakeSound, computer: suspend () -> String?, r
         val limit = launch {
             fun giveUp() {
                 // This is no Cancel by the user: the computer keeps its text.
-                if (PhoneSpeech.isReady && answer.completeExceptionally(NoAnswerException())) call.cancel()
+                if (isReady() && answer.completeExceptionally(NoAnswerException())) call.cancel()
             }
             launch {
                 delay(SEARCH_MS)
@@ -96,7 +99,7 @@ internal suspend fun textFor(take: TakeSound, computer: suspend () -> String?, r
         } finally {
             limit.cancel()
         }
-        if (!PhoneSpeech.isReady) {
+        if (!isReady()) {
             if (problem != null) throw problem
             return@supervisorScope null
         }
@@ -115,7 +118,7 @@ internal suspend fun textFor(take: TakeSound, computer: suspend () -> String?, r
     }
 } finally {
     take.drop()
-    PhoneSpeech.freeLater()
+    PhoneSpeech.release()
 }
 
 /** The keyboard of maranza-type waits 30 seconds for the start of a take. */

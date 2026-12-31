@@ -296,6 +296,24 @@ class FallbackTest(entry: String) {
         assertTrue(texts.isEmpty())
     }
 
+    @Test fun removingTheModelWaitsForTheTake() {
+        ReflectionHelpers.setField(PhoneSpeech, "folder", null)
+        PhoneSpeech.open(app)
+        PhoneSpeech.state.value = PhoneSpeech.State(PhoneSpeech.Step.READY)
+        val model = File(app.noBackupFilesDir, "speech").apply { mkdirs() }
+        engine.answer = { if (model.exists()) "From the phone" else throw IOException() }
+        computer = { null }
+        start()
+        waitFor("listening") { isListening() }
+        say(1)
+        PhoneSpeech.remove()
+        settle()
+        say(2)
+        stop()
+        phoneWrites(1, 2)
+        waitFor("then the model is gone") { !model.exists() }
+    }
+
     // Row 3
 
     @Test fun anErrorAfterStopLeavesItToThePhone() {
