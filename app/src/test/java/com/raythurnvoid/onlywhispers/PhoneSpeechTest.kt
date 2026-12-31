@@ -278,7 +278,7 @@ class PhoneSpeechTest {
     /** Each second of sound has its own value. The engine finds [first] in all of it, and then [again] in the missing part. */
     private fun write(seconds: Int, first: List<Word>, vararg again: List<Word>): String {
         PhoneSpeech.state.value = PhoneSpeech.State(PhoneSpeech.Step.READY)
-        engine.words = { if (engine.heard.size == 1) first else again[engine.heard.size - 2] }
+        engine.words = { if (engine.heard.size == 1) first else again.getOrElse(engine.heard.size - 2) { emptyList() } }
         val take = TakeSound()
         for (second in 0 until seconds) repeat(10) { take.add(ByteArray(3_200) { if (it % 2 == 1) (second + 1).toByte() else 0 }) }
         return runBlocking { PhoneSpeech.text(take) }
