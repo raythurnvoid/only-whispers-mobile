@@ -81,7 +81,7 @@ The keyboard opens a native popup. List ready computers first, current first wit
 
 Without the model, a computer that fails after the recording started ends the take with a message, see "Cancel and lost connections". The phone never sends a take again and never uses two texts for one take.
 
-If no paired receiver answers, or the computer refuses before the recording, and the model is not ready, the Only Whispers keyboard checks Google's speech service for the phone language. Maranza shows the message instead. A supported Google on-device service owns its microphone. Regular Google speech may send audio online. Keep earlier grants and ask for consent before its first use without a grant. Cancel grants nothing. No speech or result from Google goes to a computer or Home.
+If no paired receiver answers, or the computer refuses before the recording, and the model is not ready, the Only Whispers keyboard checks Google's speech service for the phone language. Maranza opens the Only Whispers keyboard for this. It then goes to Google without a second search, for 3 seconds after Maranza got its answer. Older versions of Maranza show the message instead. A supported Google on-device service owns its microphone. Regular Google speech may send audio online. Keep earlier grants and ask for consent before its first use without a grant. Cancel grants nothing. No speech or result from Google goes to a computer or Home.
 
 **Home and single-computer operations.** These use separate route attempts.
 

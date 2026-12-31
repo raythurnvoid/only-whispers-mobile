@@ -489,6 +489,41 @@ class KeyboardPickerTest {
         assertEquals(0, starts)
     }
 
+    /** maranza-type searches first. Its service runs in the same process as this keyboard. */
+    private fun maranzaFoundNothing() =
+        ReflectionHelpers.setStaticField(VoiceService::class.java, "searchedAt", SystemClock.elapsedRealtime())
+
+    @Test fun afterMaranzaTheSearchIsNotRepeated() {
+        service(false)
+        maranzaFoundNothing()
+        clock.idleFor(Duration.ofMillis(2_500))
+        open()
+        assertTrue("no second search", checks.isEmpty())
+        supported(false)
+        assertEquals("consent comes first", "Use Google automatically?", status)
+        assertNull("no online speech before consent", speech.lastRecognizerIntent)
+        waitForButton()
+        tap(R.id.stop)
+        assertNotNull(speech.lastRecognizerIntent)
+        assertEquals("Google speech", computer)
+        assertEquals("Google has the only microphone", 0, starts)
+        speech.triggerOnError(SpeechRecognizer.ERROR_AUDIO)
+        clock.idle()
+        waitForButton()
+        tap(R.id.stop)
+        assertEquals("Try again looks for a computer", 1, checks.size)
+        tap(R.id.cancel)
+    }
+
+    @Test fun anOldSearchFromMaranzaDoesNotCount() {
+        service(false)
+        maranzaFoundNothing()
+        clock.idleFor(Duration.ofMillis(3_100))
+        open()
+        assertEquals("it searches", 1, checks.size)
+        tap(R.id.cancel)
+    }
+
     @Test fun noPairsRequiresOnlineConsentOnce() {
         service(true)
         service(false)

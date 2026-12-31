@@ -123,6 +123,7 @@ class FallbackTest(entry: String) {
         PhoneSpeech.state.value = PhoneSpeech.State(PhoneSpeech.Step.NONE)
         if (isKeyboard) keyboard.onDestroy() else service.onDestroy()
         clock.idle()
+        VoiceService.hasJustSearched() // not for the next test
     }
 
     private fun noPhoneModel() { PhoneSpeech.state.value = PhoneSpeech.State(PhoneSpeech.Step.NONE) }

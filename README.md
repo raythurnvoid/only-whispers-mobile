@@ -113,8 +113,11 @@ Google results go to the text field only. They never become a recording in Home.
 
 The [maranza-type](https://github.com/raythurnvoid/maranza-type) keyboard can send speech
 to your computer through this app. It stays open while you speak. If no computer answers or it
-fails, the speech model on your phone writes the text. Without that model, its microphone key can
-open this voice keyboard. No other app can use this connection.
+fails, the speech model on your phone writes the text. No other app can use this connection.
+
+Without a computer and without that model, newer versions of Maranza open this voice keyboard for you.
+It uses Google speech and goes back to Maranza. For this, turn on the Only Whispers keyboard in the
+keyboard settings of Android.
 
 In the computer list, open the menu of a computer and tap **Move up** or **Move down**.
 Maranza prefers the computers in this order.

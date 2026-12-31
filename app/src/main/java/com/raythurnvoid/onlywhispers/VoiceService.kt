@@ -8,6 +8,7 @@ import android.os.Binder
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.os.RemoteException
+import android.os.SystemClock
 import android.text.InputType
 import com.raythurnvoid.onlywhispers.voice.IVoiceInput
 import com.raythurnvoid.onlywhispers.voice.IVoiceInputCallback
@@ -18,6 +19,8 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.IOException
 import java.io.InputStream
@@ -138,9 +141,14 @@ class VoiceService : Service() {
             write.use { take.callback.onListen(it, name) }
             return parts
         }
-        return textFor(sound,
-            computer = { connect(this, pairing, pairing.laptops(), { take.cancelled }) { listen(it.label) } },
-            recordHere = { listen(getString(R.string.this_phone)) })
+        return try {
+            textFor(sound,
+                computer = { connect(this, pairing, pairing.laptops(), { take.cancelled }) { listen(it.label) } },
+                recordHere = { listen(getString(R.string.this_phone)) })
+        } finally {
+            // Not after Cancel.
+            if (!sound.started && currentCoroutineContext().isActive) searchedAt = SystemClock.elapsedRealtime()
+        }
     }
 
     /** Not a child of the take: a read ends only when the keyboard closes the pipe. [take] keeps the sound too. */
@@ -172,14 +180,26 @@ class VoiceService : Service() {
         return sound
     }
 
-    private companion object {
-        const val KEYBOARD = "com.raythurnvoid.maranzatype.offline"
+    internal companion object {
+        private const val KEYBOARD = "com.raythurnvoid.maranzatype.offline"
         /** SHA-256 of the certificate that signs maranza-type. */
-        val KEYBOARD_CERTIFICATE = "3f573c4d4916acf265008b59e9c4b1c071fe56867959305b22c4593695115ee2"
+        private val KEYBOARD_CERTIFICATE = "3f573c4d4916acf265008b59e9c4b1c071fe56867959305b22c4593695115ee2"
             .chunked(2).map { it.toInt(16).toByte() }.toByteArray()
         /** 100 ms of 16 kHz, 16-bit, mono sound. */
-        const val PART_BYTES = 3_200
+        private const val PART_BYTES = 3_200
         /** Ten minutes, the same limit as in [Recorder]. */
-        const val MAX_BYTES = 19_200_000
+        private const val MAX_BYTES = 19_200_000
+        private const val SEARCHED_MS = 3_000L
+        private var searchedAt: Long? = null
+
+        /**
+         * True once, right after maranza-type found no computer and no speech model on this phone. It then opens
+         * [DictationKeyboard] for Google speech, and a second search would only make the user wait again.
+         */
+        fun hasJustSearched(): Boolean {
+            val time = searchedAt
+            searchedAt = null
+            return time != null && SystemClock.elapsedRealtime() - time < SEARCHED_MS
+        }
     }
 }

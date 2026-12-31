@@ -438,11 +438,12 @@ class DictationKeyboard : InputMethodService() {
             mark("pairing")
             laptops = pairing.laptops()
             show(Step.CHECKING)
+            val hasSearched = VoiceService.hasJustSearched()
             val text = coroutineScope {
                 mark("route")
                 try {
                     textFor(take, computer = {
-                        connect(this@DictationKeyboard, pairing, laptops, { cancelled }) { laptop ->
+                        if (hasSearched) null else connect(this@DictationKeyboard, pairing, laptops, { cancelled }) { laptop ->
                             mark("visibleWait")
                             val hidden = !isInputViewShown
                             val checked = ReadyService.current

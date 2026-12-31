@@ -9,7 +9,9 @@ import com.raythurnvoid.onlywhispers.voice.IVoiceInputCallback
 import computer.iroh.EndpointAddr
 import computer.iroh.EndpointTicket
 import computer.iroh.SecretKey
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.ReceiveChannel
+import org.junit.After
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -62,6 +64,10 @@ class VoiceServiceTest {
     private val studio = PairedLaptop("Studio", EndpointTicket.fromAddr(
         EndpointAddr(SecretKey.generate().public(), null, listOf("192.0.2.5:42158"))).toString())
 
+    @After fun close() {
+        VoiceService.hasJustSearched() // not for the next test
+    }
+
     private fun caller(name: String = keyboard, signer: String = certificate) {
         ShadowBinder.setCallingUid(12_345)
         shadowOf(app.packageManager).setPackagesForUid(12_345, name)
@@ -107,6 +113,27 @@ class VoiceServiceTest {
         clock.idle()
         assertTrue(used)
         assertEquals(listOf("no computer"), calls)
+    }
+
+    @Test fun onlyASearchWithoutARecordingCounts() {
+        caller()
+        VoiceService.hasJustSearched()
+        fun take(answer: suspend (suspend (PairedLaptop) -> ReceiveChannel<ByteArray>) -> String?) {
+            connect { _, start -> answer(start) }
+            voice.start(callback)
+            clock.idle()
+        }
+        take { null }
+        assertTrue("nobody answered", VoiceService.hasJustSearched())
+        assertFalse("only once", VoiceService.hasJustSearched())
+        take { throw LaptopException("unknown_phone") }
+        assertTrue("the computer refused", VoiceService.hasJustSearched())
+        take { awaitCancellation() }
+        voice.cancel()
+        clock.idle()
+        assertFalse("Cancel", VoiceService.hasJustSearched())
+        take { start -> start(studio); throw LostSoundException() }
+        assertFalse("the microphone was open", VoiceService.hasJustSearched())
     }
 
     @Test fun orderSurvivesReopeningAndRejectsAnOldList() {
