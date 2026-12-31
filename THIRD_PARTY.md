@@ -17,18 +17,23 @@ for the unmodified Mozilla Public License 2.0 components.
   [annotations](https://github.com/JetBrains/java-annotations), [AndroidX](https://android.googlesource.com/platform/frameworks/support/),
   [Guava](https://github.com/google/guava), [ZXing](https://github.com/zxing/zxing)
   and [ZXing Android Embedded](https://github.com/journeyapps/zxing-android-embedded) use Apache 2.0.
+- [TinyASR](https://github.com/dkaraush/tinyasr/tree/c2e03f26442ab2e4b9e14c3919a85eede2f86d84)
+  writes text on the phone. The APK has its arm64 library, unmodified, under Apache 2.0.
+  `scripts/build-tinyasr.sh` builds it. The app downloads its [models](https://huggingface.co/TelegramMessenger/TinyASR/tree/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239)
+  (Apache 2.0) only when the user asks. One of them is [Silero VAD](https://github.com/snakers4/silero-vad) (MIT).
+  Do not publish an x86-64 build of the library. It has code from authors who
+  [did not confirm the change to Apache 2.0](https://github.com/dkaraush/tinyasr/issues/143). The arm64 build has none of it.
 - [Cinzel](app/src/main/res/raw/cinzel_license.txt) and
   [EB Garamond](app/src/main/res/raw/ebgaramond_license.txt) use SIL Open Font License 1.1.
   Both notices ship in the app.
 
 ## Tests and tools
 
-- The test clip in `app/src/madeUpSound/resources` was generated with
+- The made-up sentence in `app/src/madeUpSound/resources` was generated with
   [Flite](https://github.com/festvox/flite/blob/6c9f20dc915b17f5619340069889db0aa007fcdc/COPYING)
   and its [CMU US SLT voice](https://github.com/festvox/flite/blob/6c9f20dc915b17f5619340069889db0aa007fcdc/lang/cmu_us_slt/cmu_us_slt.c).
-  It uses a made-up sentence and 16 kHz mono 16-bit PCM.
+  It is 16 kHz mono 16-bit PCM. The APK has the same sound as `res/raw/speed_test.pcm`, to measure the speed of the phone.
   [Carnegie Mellon University terms](TEST-SOUND-LICENSE.txt) apply to the voice and software.
-  Neither the voice nor the test clip is in the release APK.
 - The [Gradle wrapper](https://gradle.org/release-checksums/) uses Apache 2.0.
   It includes software developed by the Apache Software Foundation.
   Android build tools and AndroidX Test use Apache 2.0.
