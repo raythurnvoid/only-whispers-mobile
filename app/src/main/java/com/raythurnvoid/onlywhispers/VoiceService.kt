@@ -23,7 +23,8 @@ import java.io.IOException
 import java.io.InputStream
 
 /**
- * Only for the maranza-type keyboard. It stays open and records, and this service sends the sound to the computer.
+ * Only for the maranza-type keyboard. It stays open and records, and this service gets the text from the computer or
+ * from the speech model on this phone.
  * Every other keyboard uses [DictationKeyboard].
  */
 class VoiceService : Service() {
@@ -82,6 +83,11 @@ class VoiceService : Service() {
         }
     }
 
+    override fun onCreate() {
+        super.onCreate()
+        PhoneSpeech.open(this)
+    }
+
     override fun onBind(intent: Intent?) = binder
 
     /** Without an earlier cancel, the computer keeps the text. */
@@ -124,17 +130,22 @@ class VoiceService : Service() {
 
     private suspend fun dictate(take: Take): String? {
         val pairing = Pairing(this)
-        return connect(this, pairing, pairing.laptops(), { take.cancelled }) { laptop ->
+        val sound = TakeSound()
+        fun listen(name: String): ReceiveChannel<ByteArray> {
             val (read, write) = openPipe()
-            val sound = receive(read)
+            val parts = receive(read, sound)
             // Android sends a copy. The pipe ends only when no open copy is left.
-            write.use { take.callback.onListen(it, laptop.label) }
-            sound
+            write.use { take.callback.onListen(it, name) }
+            return parts
         }
+        return textFor(sound,
+            computer = { connect(this, pairing, pairing.laptops(), { take.cancelled }) { listen(it.label) } },
+            recordHere = { listen(getString(R.string.this_phone)) })
     }
 
-    /** Not a child of the take: a read ends only when the keyboard closes the pipe. */
-    private fun receive(pipe: InputStream): ReceiveChannel<ByteArray> {
+    /** Not a child of the take: a read ends only when the keyboard closes the pipe. [take] keeps the sound too. */
+    private fun receive(pipe: InputStream, take: TakeSound): ReceiveChannel<ByteArray> {
+        take.started = true
         val sound = Channel<ByteArray>(Channel.UNLIMITED)
         scope.launch(Dispatchers.IO) {
             try {
@@ -143,13 +154,19 @@ class VoiceService : Service() {
                     var left = MAX_BYTES
                     while (left > 0) {
                         val size = input.read(part, 0, minOf(part.size, left))
-                        if (size < 0 || sound.trySend(part.copyOf(size)).isFailure) break
+                        if (size < 0) break
+                        val bytes = part.copyOf(size)
+                        take.add(bytes)
+                        sound.trySend(bytes)
                         left -= size
                     }
                 }
+                take.end()
                 sound.close()
             } catch (error: IOException) {
-                sound.close(MicrophoneException(error))
+                val problem = MicrophoneException(error)
+                take.end(problem)
+                sound.close(problem)
             }
         }
         return sound

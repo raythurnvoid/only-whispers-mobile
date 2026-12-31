@@ -90,6 +90,7 @@ class DictationKeyboard : InputMethodService() {
         }
     private var picker: ListPopupWindow? = null
     private var target: PairedLaptop? = null
+    private var take = TakeSound()
     private var google: GoogleSpeech? = null
     private var localGoogle = false
     private var consent: CompletableDeferred<Unit>? = null
@@ -134,6 +135,7 @@ class DictationKeyboard : InputMethodService() {
     override fun onCreate() {
         setTheme(R.style.Keyboard)
         super.onCreate()
+        PhoneSpeech.open(this)
         again = state().getBoolean(OPEN, false)
         state().edit().putBoolean(OPEN, true).apply()
         registerReceiver(screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF))
@@ -194,6 +196,7 @@ class DictationKeyboard : InputMethodService() {
         times.clear()
         mark("work")
         target = null
+        take = TakeSound()
         google = null
         recorder = null
         show(Step.CHECKING)
@@ -296,18 +299,22 @@ class DictationKeyboard : InputMethodService() {
         val enabled = laptops.isNotEmpty() && step != Step.WRITING && step != Step.STARTING && waitingText == null
         if (!enabled) closePicker()
         wave.visibility = if (step == Step.LISTENING || step == Step.WRITING) View.VISIBLE else View.INVISIBLE
-        val usingGoogle = google != null && step in listOf(Step.STARTING, Step.LISTENING, Step.WRITING)
-        computer.visibility = if (usingGoogle || laptops.isNotEmpty()) View.VISIBLE else View.INVISIBLE
+        val isTaking = step in listOf(Step.STARTING, Step.LISTENING, Step.WRITING)
+        val usingGoogle = google != null && isTaking
+        // When a computer fails during a take, its name stays.
+        val usingPhone = take.isLocal && target == null && isTaking
+        computer.visibility = if (usingGoogle || usingPhone || laptops.isNotEmpty()) View.VISIBLE else View.INVISIBLE
         computer.isEnabled = enabled
         computer.text = when {
             usingGoogle -> getString(if (localGoogle) R.string.google_local else R.string.google_regular)
+            usingPhone -> getString(R.string.this_phone)
             target != null && step != Step.PROBLEM -> getString(R.string.using_computer, target.label)
             current != null && step == Step.CHECKING -> getString(R.string.current_computer, current.label)
             else -> getString(R.string.computers)
         }
         computer.contentDescription = if (enabled) getString(R.string.computer_button, computer.text) else computer.text
         val icon = if (picker != null) R.drawable.chevron_up else if (enabled) R.drawable.chevron_down else 0
-        computer.setCompoundDrawablesRelativeWithIntrinsicBounds(if (usingGoogle) 0 else R.drawable.laptop, 0, icon, 0)
+        computer.setCompoundDrawablesRelativeWithIntrinsicBounds(if (usingGoogle || usingPhone) 0 else R.drawable.laptop, 0, icon, 0)
     }
 
     private fun closePicker() {
@@ -433,21 +440,34 @@ class DictationKeyboard : InputMethodService() {
             show(Step.CHECKING)
             val text = coroutineScope {
                 mark("route")
-                connect(this@DictationKeyboard, pairing, laptops, { cancelled }) { laptop ->
-                    mark("visibleWait")
-                    val hidden = !isInputViewShown
-                    val checked = ReadyService.current
-                    waitForKeyboard()
-                    mark("visible")
-                    if (checked != null && checked !== ReadyService.current) throw NoAnswerException()
-                    target = if (hidden) laptop.current(pairing.laptops()) else laptop
-                    record(this)
+                try {
+                    textFor(take, computer = {
+                        connect(this@DictationKeyboard, pairing, laptops, { cancelled }) { laptop ->
+                            mark("visibleWait")
+                            val hidden = !isInputViewShown
+                            val checked = ReadyService.current
+                            waitForKeyboard()
+                            mark("visible")
+                            if (checked != null && checked !== ReadyService.current) throw NoAnswerException()
+                            target = if (hidden) laptop.current(pairing.laptops()) else laptop
+                            record(this)
+                        }
+                    }, recordHere = {
+                        waitForKeyboard()
+                        record(this)
+                    })
+                } catch (error: Exception) {
+                    ensureActive()
+                    // Google can only hear a new take.
+                    if (take.started) throw error
+                    null
                 } ?: googleSpeech()
             }
             currentCoroutineContext().ensureActive()
             if (write(text)) return goBack()
             waitingText = text
-            showProblem(target?.let { getString(R.string.tap_field, it.label) } ?: getString(R.string.google_ready), R.drawable.check)
+            showProblem(target?.takeUnless { take.isLocal }?.let { getString(R.string.tap_field, it.label) }
+                ?: getString(R.string.text_ready), R.drawable.check)
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
@@ -532,7 +552,7 @@ class DictationKeyboard : InputMethodService() {
             }
             show(Step.WRITING)
         }
-        return current.start(scope)
+        return current.start(scope, take)
     }
 
     /** The first sound says that the microphone is open. */

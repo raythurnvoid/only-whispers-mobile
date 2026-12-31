@@ -1,0 +1,228 @@
+package com.raythurnvoid.onlywhispers
+
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.util.ReflectionHelpers
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.IOException
+import java.net.ServerSocket
+import java.net.SocketException
+import java.security.MessageDigest
+import java.util.Locale
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.zip.GZIPOutputStream
+import kotlin.concurrent.thread
+import kotlin.random.Random
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class PhoneSpeechTest {
+    private val app = RuntimeEnvironment.getApplication()
+    private val folder = File(app.noBackupFilesDir, "speech")
+    private val engine = TestEngine()
+    private val source = PhoneSpeech.source
+    private val files = PhoneSpeech.files
+    private val content = files.mapIndexed { i, file -> file.name to Random(i).nextBytes(200_000) }.toMap()
+    private val zipped = content.mapValues { (_, bytes) ->
+        ByteArrayOutputStream().also { out -> GZIPOutputStream(out).use { it.write(bytes) } }.toByteArray()
+    }
+
+    // A small file server. It can stop early, know no ranges or send wrong bytes.
+    private val server = ServerSocket(0)
+    private val ranges = CopyOnWriteArrayList<String>()
+    @Volatile private var stopAfter = Int.MAX_VALUE
+    @Volatile private var knowsRanges = true
+    @Volatile private var isWrong = false
+    @Volatile private var gate: CountDownLatch? = null
+
+    private fun serve() {
+        while (true) {
+            val socket = try { server.accept() } catch (_: SocketException) { return }
+            socket.use {
+                val lines = generateSequence(it.getInputStream().bufferedReader()::readLine).takeWhile(String::isNotEmpty).toList()
+                val file = zipped.getValue(lines[0].substringAfter("/").substringBefore(".gz "))
+                val range = lines.find { line -> line.startsWith("Range: ") }?.substringAfter(": ").orEmpty()
+                ranges += range
+                val from = if (knowsRanges && range.isNotEmpty()) range.substringAfter("=").substringBefore("-").toInt() else 0
+                val body = file.copyOfRange(from, file.size)
+                if (isWrong) body[body.size - 1]++
+                val out = it.getOutputStream()
+                val answer = if (from > 0) "206 Partial\r\nContent-Range: bytes $from-${file.size - 1}/${file.size}" else "200 OK"
+                out.write("HTTP/1.1 $answer\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n".toByteArray())
+                out.write(body, 0, minOf(stopAfter, body.size))
+                out.flush()
+                gate?.await()
+            }
+        }
+    }
+
+    @Before fun open() {
+        thread { serve() }
+        PhoneSpeech.engine = engine
+        PhoneSpeech.source = "http://127.0.0.1:${server.localPort}/"
+        PhoneSpeech.files = files.map {
+            val bytes = zipped.getValue(it.name)
+            PhoneSpeech.ModelFile(it.name, bytes.size.toLong(), 200_000,
+                MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { b -> "%02x".format(b) })
+        }
+        restart()
+    }
+
+    @After fun close() {
+        gate?.countDown()
+        engine.gate?.countDown()
+        PhoneSpeech.remove()
+        waitFor(PhoneSpeech.Step.NONE) { !folder.exists() }
+        PhoneSpeech.source = source
+        PhoneSpeech.files = files
+        server.close()
+    }
+
+    /** Android ended the app and the user opens it again. */
+    private fun restart() {
+        ReflectionHelpers.setField(PhoneSpeech, "folder", null)
+        PhoneSpeech.open(app)
+    }
+
+    private fun waitFor(step: PhoneSpeech.Step, done: () -> Boolean = { true }) {
+        val until = System.nanoTime() + 10_000_000_000
+        while ((PhoneSpeech.state.value.step != step || !done()) && System.nanoTime() < until) Thread.sleep(5)
+        assertEquals(step, PhoneSpeech.state.value.step)
+        assertTrue(done())
+    }
+
+    private fun assertInstalled() {
+        assertEquals(content.keys, folder.list()!!.toSet())
+        for ((name, bytes) in content) assertArrayEquals(name, bytes, File(folder, name).readBytes())
+    }
+
+    @Test fun downloadsAndStaysReady() {
+        assertEquals(PhoneSpeech.Step.NONE, PhoneSpeech.state.value.step)
+        PhoneSpeech.download(app)
+        waitFor(PhoneSpeech.Step.READY)
+        assertInstalled()
+        assertEquals("one run to warm up and three to measure", 4, engine.heard.size)
+        assertEquals("the sentence of 5 seconds", 5.06f, engine.heard[0].size / 16_000f, 0.01f)
+        assertFalse("the memory is free again", engine.isLoaded)
+        restart()
+        assertTrue("ready after opening the app again", PhoneSpeech.isReady)
+        File(folder, PhoneSpeech.VOICE).delete()
+        restart()
+        assertFalse("a missing file is not ready", PhoneSpeech.isReady)
+    }
+
+    @Test fun goesOnAfterAStop() {
+        stopAfter = 150_000
+        PhoneSpeech.download(app)
+        waitFor(PhoneSpeech.Step.STOPPED)
+        assertEquals(150_000L, File(folder, "${PhoneSpeech.SPEECH}.gz.part").length())
+        restart()
+        assertEquals("the page still offers to go on", PhoneSpeech.Step.STOPPED, PhoneSpeech.state.value.step)
+        stopAfter = Int.MAX_VALUE
+        ranges.clear()
+        PhoneSpeech.download(app)
+        waitFor(PhoneSpeech.Step.READY)
+        assertEquals("only the rest", listOf("bytes=150000-", "", ""), ranges.toList())
+        assertInstalled()
+    }
+
+    @Test fun startsAgainWhenTheServerKnowsNoRanges() {
+        stopAfter = 150_000
+        PhoneSpeech.download(app)
+        waitFor(PhoneSpeech.Step.STOPPED)
+        stopAfter = Int.MAX_VALUE
+        knowsRanges = false
+        PhoneSpeech.download(app)
+        waitFor(PhoneSpeech.Step.READY)
+        assertInstalled()
+    }
+
+    @Test fun neverUsesAWrongFile() {
+        isWrong = true
+        PhoneSpeech.download(app)
+        waitFor(PhoneSpeech.Step.STOPPED)
+        assertEquals("nothing of it stays", 0, folder.list()!!.size)
+        assertTrue(engine.heard.isEmpty())
+        isWrong = false
+        PhoneSpeech.download(app)
+        waitFor(PhoneSpeech.Step.READY)
+    }
+
+    @Test fun removeWinsOverADownload() {
+        stopAfter = 150_000
+        gate = CountDownLatch(1)
+        PhoneSpeech.download(app)
+        waitFor(PhoneSpeech.Step.DOWNLOADING) { PhoneSpeech.state.value.percent > 0 }
+        PhoneSpeech.remove()
+        assertEquals(PhoneSpeech.Step.NONE, PhoneSpeech.state.value.step)
+        gate!!.countDown()
+        waitFor(PhoneSpeech.Step.NONE) { !folder.exists() }
+    }
+
+    @Test fun removeWinsOverTheSpeedTest() {
+        val test = CountDownLatch(1)
+        engine.gate = test
+        PhoneSpeech.download(app)
+        waitFor(PhoneSpeech.Step.TESTING) { engine.languages.isNotEmpty() }
+        PhoneSpeech.remove()
+        test.countDown()
+        waitFor(PhoneSpeech.Step.NONE) { !folder.exists() }
+        assertFalse(engine.isLoaded)
+        restart()
+        assertEquals("a late result is not saved", PhoneSpeech.Step.NONE, PhoneSpeech.state.value.step)
+    }
+
+    @Test fun aSlowPhoneKeepsNoFiles() {
+        engine.answer = { Thread.sleep(1_010); "Slow" }
+        PhoneSpeech.download(app)
+        waitFor(PhoneSpeech.Step.TOO_SLOW)
+        assertFalse(folder.exists())
+        restart()
+        assertEquals(PhoneSpeech.Step.TOO_SLOW, PhoneSpeech.state.value.step)
+    }
+
+    @Test fun aModelThatDoesNotLoadIsNotCalledSlow() {
+        engine.loadError = IOException()
+        PhoneSpeech.download(app)
+        waitFor(PhoneSpeech.Step.STOPPED)
+        assertFalse("the next try gets new files", folder.exists())
+    }
+
+    @Test fun choosesTheLanguageForEachTake() = runBlocking {
+        val locale = Locale.getDefault()
+        try {
+            PhoneSpeech.state.value = PhoneSpeech.State(PhoneSpeech.Step.READY)
+            fun take() = TakeSound().apply { add(ByteArray(3_200)) }
+            engine.language = "it"
+            PhoneSpeech.text(take())
+            engine.language = null
+            Locale.setDefault(Locale.forLanguageTag("pt-BR"))
+            PhoneSpeech.text(take())
+            Locale.setDefault(Locale.GERMANY)
+            PhoneSpeech.text(take())
+            assertEquals(listOf("it", "pt", "en"), engine.languages.toList())
+        } finally {
+            Locale.setDefault(locale)
+        }
+    }
+
+    @Test fun aSampleSplitByThePipeIsWhole() {
+        val sound = ByteArray(1_000) { (it * 7).toByte() }
+        val whole = TakeSound().apply { add(sound) }
+        val split = TakeSound().apply {
+            add(sound.copyOfRange(0, 333))
+            add(sound.copyOfRange(333, 334))
+            add(sound.copyOfRange(334, 1_000))
+        }
+        assertEquals(whole.samples().flatMap { it.toList() }.toList(), split.samples().flatMap { it.toList() }.toList())
+    }
+}

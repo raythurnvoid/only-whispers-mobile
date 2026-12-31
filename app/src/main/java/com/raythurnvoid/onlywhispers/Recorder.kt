@@ -15,7 +15,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 class MicrophoneException(cause: Exception) : Exception(cause)
 
 /** Records the microphone into memory only. Nothing is written to the phone's storage. [onSound] gets how loud each half of a part is. */
-class Recorder(private val onSound: (first: Float, second: Float) -> Unit) {
+internal class Recorder(private val onSound: (first: Float, second: Float) -> Unit) {
     @Volatile
     var isStopped = false
         private set
@@ -28,14 +28,17 @@ class Recorder(private val onSound: (first: Float, second: Float) -> Unit) {
         isStopped = true
     }
 
-    /** The recording ends with [stop], after ten minutes, or when the scope is cancelled. */
-    fun start(scope: CoroutineScope): ReceiveChannel<ByteArray> {
+    /** The recording ends with [stop], after ten minutes, or when the scope is cancelled. [take] keeps the sound too. */
+    fun start(scope: CoroutineScope, take: TakeSound? = null): ReceiveChannel<ByteArray> {
         val sound = Channel<ByteArray>(Channel.UNLIMITED)
+        take?.started = true
         scope.launch(Dispatchers.IO) {
             var microphone: Microphone? = null
             if (!inUse.compareAndSet(false, true)) {
                 isStopped = true
-                sound.close(MicrophoneException(IllegalStateException("Recording in progress")))
+                val error = MicrophoneException(IllegalStateException("Recording in progress"))
+                take?.end(error)
+                sound.close(error)
                 return@launch
             }
             try {
@@ -50,12 +53,17 @@ class Recorder(private val onSound: (first: Float, second: Float) -> Unit) {
                     if (parts == 0) firstAt = SystemClock.elapsedRealtime()
                     val half = size / 4 * 2
                     onSound(level(part, 0, half), level(part, half, size))
-                    sound.send(part.copyOf(size))
+                    val bytes = part.copyOf(size)
+                    take?.add(bytes)
+                    sound.send(bytes)
                     parts++
                 }
+                take?.end()
                 sound.close()
             } catch (error: Exception) {
-                sound.close(MicrophoneException(error))
+                val problem = MicrophoneException(error)
+                take?.end(problem)
+                sound.close(problem)
             } finally {
                 isStopped = true
                 try {

@@ -1,0 +1,456 @@
+package com.raythurnvoid.onlywhispers
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.os.Looper
+import android.os.ParcelFileDescriptor
+import android.text.InputType
+import android.view.inputmethod.BaseInputConnection
+import android.view.inputmethod.EditorInfo
+import android.widget.TextView
+import com.raythurnvoid.onlywhispers.voice.IVoiceInput
+import com.raythurnvoid.onlywhispers.voice.IVoiceInputCallback
+import computer.iroh.EndpointAddr
+import computer.iroh.EndpointTicket
+import computer.iroh.SecretKey
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.channels.ReceiveChannel
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.ParameterizedRobolectricTestRunner
+import org.robolectric.Robolectric
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowBinder
+import org.robolectric.util.ReflectionHelpers
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.io.PipedInputStream
+import java.io.PipedOutputStream
+import java.time.Duration
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+
+/** A speech model that only counts its sound. */
+internal class TestEngine : SpeechEngine {
+    var loadError: Exception? = null
+    var language: String? = "en"
+    var answer: () -> String = { "From the phone" }
+    /** Holds the engine at the first part of the next text. */
+    @Volatile var gate: CountDownLatch? = null
+    /** The samples of each try. */
+    val heard = CopyOnWriteArrayList<List<Float>>()
+    val languages = CopyOnWriteArrayList<String>()
+    @Volatile var isLoaded = false
+    override fun load(folder: File) {
+        loadError?.let { throw it }
+        isLoaded = true
+    }
+    override fun language(sound: FloatArray) = language
+    override fun text(language: String, sound: Sequence<FloatArray>): String {
+        check(isLoaded)
+        languages += language
+        gate?.await()
+        heard += sound.toList().flatMap { it.toList() }
+        return answer()
+    }
+    override fun free() { isLoaded = false }
+}
+
+/** Each row of the fallback order, for the Only Whispers keyboard and for Maranza. */
+@RunWith(ParameterizedRobolectricTestRunner::class)
+@Config(sdk = [36], instrumentedPackages = ["com.raythurnvoid.onlywhispers"],
+    shadows = [TestKey::class, TestRecorder::class, TestCertificates::class])
+class FallbackTest(entry: String) {
+    companion object {
+        @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
+        fun entries() = listOf(arrayOf("keyboard"), arrayOf("Maranza"))
+    }
+    private val isKeyboard = entry == "keyboard"
+    private val app = RuntimeEnvironment.getApplication()
+    private val clock = shadowOf(Looper.getMainLooper())
+    private val engine = TestEngine()
+    private val texts = mutableListOf<String>()
+    private val problems = mutableListOf<String>()
+    private val listens = mutableListOf<String>()
+    private val studio = PairedLaptop("Studio", EndpointTicket.fromAddr(
+        EndpointAddr(SecretKey.generate().public(), null, listOf("192.0.2.5:42158"))).toString())
+    /** What the computer got, and if the user cancelled when its connection closed. */
+    private val sent = CopyOnWriteArrayList<ByteArray>()
+    private val discards = mutableListOf<Boolean>()
+    private lateinit var computer: suspend (start: suspend (PairedLaptop) -> ReceiveChannel<ByteArray>) -> String?
+
+    private val keyboard by lazy { Robolectric.buildService(DictationKeyboard::class.java).create().get() }
+    private val view by lazy { keyboard.onCreateInputView() }
+    private val service by lazy { Robolectric.buildService(VoiceService::class.java).create().get() }
+    private val voice by lazy { IVoiceInput.Stub.asInterface(service.onBind(Intent())) }
+    private var pipe = PipedOutputStream()
+
+    @Before fun open() {
+        PhoneSpeech.open(app)
+        PhoneSpeech.engine = engine
+        PhoneSpeech.state.value = PhoneSpeech.State(PhoneSpeech.Step.READY)
+        TestRecorder.starts = 0
+        val connect: suspend (Context, Pairing, List<PairedLaptop>, () -> Boolean,
+            suspend (PairedLaptop) -> ReceiveChannel<ByteArray>) -> String? = { _, _, _, cancelled, start ->
+            try {
+                computer(start)
+            } finally {
+                discards += cancelled()
+            }
+        }
+        ReflectionHelpers.setField(if (isKeyboard) keyboard else service, "connect", connect)
+        if (isKeyboard) return
+        val openPipe: () -> Pair<InputStream, ParcelFileDescriptor> = {
+            pipe = PipedOutputStream()
+            PipedInputStream(pipe, 100_000) to ParcelFileDescriptor.createPipe()[1]
+        }
+        ReflectionHelpers.setField(service, "openPipe", openPipe)
+        val name = "com.raythurnvoid.maranzatype.offline"
+        ShadowBinder.setCallingUid(12_345)
+        shadowOf(app.packageManager).setPackagesForUid(12_345, name)
+        TestCertificates.signed = name to "3f573c4d4916acf265008b59e9c4b1c071fe56867959305b22c4593695115ee2"
+    }
+
+    @After fun close() {
+        engine.gate?.countDown()
+        PhoneSpeech.state.value = PhoneSpeech.State(PhoneSpeech.Step.NONE)
+        if (isKeyboard) keyboard.onDestroy() else service.onDestroy()
+        clock.idle()
+    }
+
+    private fun noPhoneModel() { PhoneSpeech.state.value = PhoneSpeech.State(PhoneSpeech.Step.NONE) }
+
+    /** The microphone key. */
+    private fun start() {
+        if (!isKeyboard) {
+            voice.start(object : IVoiceInputCallback.Stub() {
+                override fun onListen(sound: ParcelFileDescriptor, computer: String) { listens += computer }
+                override fun onText(text: String) { texts += text }
+                override fun onNoComputer() { problems += "No computer" }
+                override fun onProblem(message: String, canSayAgain: Boolean) {
+                    assertTrue(canSayAgain)
+                    problems += message.substringBefore("\n").removeSuffix(".")
+                }
+            })
+            return clock.idle()
+        }
+        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        val field = EditorInfo().apply { packageName = "notes"; fieldId = 1; inputType = InputType.TYPE_CLASS_TEXT }
+        val connection = object : BaseInputConnection(view, true) {
+            override fun commitText(text: CharSequence, position: Int) = texts.add(text.toString())
+        }
+        ReflectionHelpers.setField(keyboard, "mInputEditorInfo", field)
+        ReflectionHelpers.setField(keyboard, "mDecorViewVisible", true)
+        ReflectionHelpers.setField(keyboard, "mStartedInputConnection", connection)
+        ReflectionHelpers.setField(keyboard, "leaving", false)
+        ReflectionHelpers.setField(keyboard, "shown", 0L)
+        keyboard.onStartInput(field, false)
+        keyboard.onStartInputView(field, false)
+        clock.idle()
+    }
+
+    private val status get() = view.findViewById<TextView>(R.id.status).text.toString()
+    private fun isListening() = if (isKeyboard) status == "Listening" else listens.isNotEmpty()
+    /** The name that the user sees while speaking. */
+    private fun place() = if (isKeyboard) view.findViewById<TextView>(R.id.computer).text.toString() else listens.last()
+    private fun recordings() = if (isKeyboard) TestRecorder.starts else listens.size
+    private fun problem(): String? {
+        if (isKeyboard && view.findViewById<TextView>(R.id.sign).isShownHere()) return status
+        return problems.lastOrNull()
+    }
+    private fun android.view.View.isShownHere() = visibility == android.view.View.VISIBLE
+
+    private fun part(value: Int) = ByteArray(3_200) { if (it % 2 == 1) value.toByte() else 0 }
+    /** What the engine hears of [part]. */
+    private fun heard(vararg values: Int) = values.flatMap { value -> List(1_600) { value / 128f } }
+
+    private fun say(vararg values: Int) {
+        for (value in values) if (isKeyboard) TestRecorder.last.hear(part(value)) else pipe.apply { write(part(value)); flush() }
+        clock.idle()
+    }
+    private fun stop() {
+        if (isKeyboard) view.findViewById<TextView>(R.id.stop).performClick() else pipe.close()
+        clock.idle()
+    }
+    private fun cancel() {
+        if (isKeyboard) view.findViewById<TextView>(R.id.cancel).performClick() else voice.cancel()
+        clock.idle()
+    }
+
+    /** The pipe and the engine have their own threads. */
+    private fun waitFor(what: String, done: () -> Boolean) {
+        val until = System.nanoTime() + 5_000_000_000
+        while (!done() && System.nanoTime() < until) {
+            clock.idleFor(Duration.ofMillis(5))
+            Thread.sleep(5)
+        }
+        assertTrue("$what. texts $texts, problem ${problem()}", done())
+    }
+    private fun settle() = repeat(20) { clock.idle(); Thread.sleep(5) }
+
+    /** Sends the sound on and fails or answers after [parts] parts. */
+    private fun connected(parts: Int = Int.MAX_VALUE, end: suspend () -> String?) {
+        computer = { start ->
+            val sound = start(studio)
+            var left = parts
+            while (left-- > 0) sent += sound.receiveCatching().also { it.exceptionOrNull()?.let { error -> throw error } }.getOrNull() ?: break
+            end()
+        }
+    }
+
+    private fun phoneWrites(vararg values: Int) {
+        waitFor("the phone writes the text") { texts.isNotEmpty() }
+        settle()
+        assertEquals("exactly one text", listOf("From the phone"), texts)
+        assertEquals("the phone hears all sound in order", listOf(heard(*values)), engine.heard.toList())
+        assertEquals("one recording", 1, recordings())
+        assertTrue(problems.isEmpty())
+    }
+
+    // Row 1
+
+    @Test fun noComputerRecordsForThePhone() {
+        computer = { null }
+        start()
+        waitFor("listening") { isListening() }
+        assertEquals("This phone", place())
+        say(1, 2)
+        stop()
+        phoneWrites(1, 2)
+    }
+
+    @Test fun aComputerThatRefusesBeforeTheTakeLeavesItToThePhone() {
+        computer = { throw LaptopException("busy") }
+        start()
+        waitFor("listening") { isListening() }
+        assertEquals("This phone", place())
+        say(1)
+        stop()
+        phoneWrites(1)
+    }
+
+    @Test fun aSearchWithoutEndGivesWayToThePhone() {
+        computer = { awaitCancellation() }
+        start()
+        clock.idleFor(Duration.ofMillis(19_900))
+        assertEquals("the computer has its time", 0, recordings())
+        clock.idleFor(Duration.ofMillis(200))
+        waitFor("listening") { isListening() }
+        say(1)
+        stop()
+        phoneWrites(1)
+    }
+
+    @Test fun withoutThePhoneModelNothingIsRecordedHere() {
+        noPhoneModel()
+        computer = { null }
+        start()
+        assertEquals(if (isKeyboard) "Google speech unavailable" else "No computer", problem())
+        assertEquals(0, recordings())
+    }
+
+    @Test fun aBusyComputerWithoutThePhoneModel() {
+        noPhoneModel()
+        computer = { throw LaptopException("busy") }
+        start()
+        assertEquals("only this keyboard has Google", if (isKeyboard) "Google speech unavailable" else "The laptop is busy", problem())
+        assertEquals(0, recordings())
+    }
+
+    // Row 2
+
+    @Test fun aLostConnectionKeepsTheWholeTake() {
+        connected(parts = 3) { throw LostSoundException() }
+        start()
+        say(1, 2, 3)
+        waitFor("the connection is lost") { discards.isNotEmpty() }
+        assertTrue("the user can speak on", isListening())
+        assertEquals("nothing changes on the screen", if (isKeyboard) "Using Studio" else "Studio", place())
+        assertNull(problem())
+        say(4, 5)
+        stop()
+        phoneWrites(1, 2, 3, 4, 5)
+        assertEquals("the user did not cancel", listOf(false), discards)
+    }
+
+    @Test fun aLostConnectionWithoutThePhoneModel() {
+        noPhoneModel()
+        connected(parts = 1) { throw LostSoundException() }
+        start()
+        say(1)
+        waitFor("a message") { problem() != null }
+        assertEquals("Connection lost", problem())
+        assertTrue(texts.isEmpty())
+    }
+
+    // Row 3
+
+    @Test fun anErrorAfterStopLeavesItToThePhone() {
+        connected { throw LaptopException("failed") }
+        start()
+        say(1, 2)
+        stop()
+        phoneWrites(1, 2)
+    }
+
+    // Row 4
+
+    @Test fun aSlowComputerLosesAfterItsLimit() {
+        connected { awaitCancellation() }
+        start()
+        // Ten seconds of sound give the computer one second more.
+        val take = IntArray(100) { it }
+        say(*take)
+        waitFor("the computer has the sound") { sent.sumOf { it.size } == take.size * 3_200 }
+        stop()
+        settle()
+        clock.idleFor(Duration.ofMillis(10_500))
+        settle()
+        assertTrue("it still has time", texts.isEmpty() && engine.heard.isEmpty())
+        clock.idleFor(Duration.ofMillis(600))
+        phoneWrites(*take)
+        assertEquals("the computer keeps its text", listOf(false), discards)
+    }
+
+    @Test fun aSlowComputerWithoutThePhoneModelKeepsItsTime() {
+        noPhoneModel()
+        connected {
+            kotlinx.coroutines.delay(60_000)
+            "From the computer"
+        }
+        start()
+        say(1)
+        stop()
+        waitFor("the computer has the sound") { sent.size == 1 }
+        settle()
+        clock.idleFor(Duration.ofMillis(60_100))
+        assertEquals(listOf("From the computer"), texts)
+    }
+
+    // Row 5
+
+    @Test fun noWordsFromTheComputerIsAnAnswer() {
+        connected { throw LaptopException("no_speech") }
+        start()
+        say(1)
+        stop()
+        waitFor("a message") { problem() != null }
+        assertEquals("The laptop heard no words", problem())
+        settle()
+        assertTrue(texts.isEmpty() && engine.heard.isEmpty())
+    }
+
+    // Row 6
+
+    @Test fun theSoundBeforeAMicrophoneErrorIsUsed() {
+        connected { "From the computer" }
+        start()
+        say(1, 2)
+        if (isKeyboard) {
+            TestRecorder.last.fail()
+            return phoneWrites(1, 2)
+        }
+        // Maranza closes its pipe as it does for Stop.
+        stop()
+        waitFor("a text") { texts.isNotEmpty() }
+        assertEquals(listOf("From the computer"), texts)
+    }
+
+    @Test fun noSoundAtAll() {
+        computer = { null }
+        start()
+        waitFor("listening") { isListening() }
+        if (isKeyboard) TestRecorder.last.fail() else stop()
+        waitFor("a message") { problem() != null }
+        assertEquals(if (isKeyboard) "The microphone did not work" else "No words heard", problem())
+        assertEquals("never a second microphone", 1, recordings())
+        assertTrue(engine.heard.isEmpty())
+    }
+
+    // Row 7
+
+    @Test fun whenBothFailTheUserSpeaksAgain() {
+        engine.answer = { throw IOException() }
+        connected { throw LostSoundException() }
+        start()
+        say(1)
+        stop()
+        waitFor("a message") { problem() != null }
+        assertEquals("Connection lost", problem())
+        settle()
+        assertTrue(texts.isEmpty())
+        assertEquals("never a second microphone", 1, recordings())
+    }
+
+    @Test fun aBrokenModelIsNotReady() {
+        engine.loadError = IOException()
+        computer = { null }
+        start()
+        waitFor("listening") { isListening() }
+        say(1)
+        stop()
+        waitFor("a message") { problem() != null }
+        assertEquals("This did not work", problem())
+        assertEquals("offer the download again", PhoneSpeech.Step.NONE, PhoneSpeech.state.value.step)
+    }
+
+    // Row 8
+
+    @Test fun noWordsAfterASecondTry() {
+        engine.answer = { "" }
+        computer = { null }
+        start()
+        waitFor("listening") { isListening() }
+        say(1)
+        stop()
+        waitFor("a message") { problem() != null }
+        assertEquals("No words heard", problem())
+        assertEquals("half a second of silence before the second try",
+            listOf(heard(1), List(8_000) { 0f } + heard(1)), engine.heard.toList())
+    }
+
+    // Row 9
+
+    @Test fun cancelWhileSpeakingGivesNoText() {
+        connected { "From the computer" }
+        start()
+        say(1)
+        cancel()
+        settle()
+        assertEquals("the computer deletes its text", listOf(true), discards)
+        assertTrue(texts.isEmpty() && problems.isEmpty() && engine.heard.isEmpty())
+    }
+
+    @Test fun cancelWhileThePhoneWritesGivesNoText() {
+        val gate = CountDownLatch(1)
+        engine.gate = gate
+        computer = { null }
+        start()
+        waitFor("listening") { isListening() }
+        say(1)
+        stop()
+        waitFor("the phone writes") { engine.languages.isNotEmpty() }
+        cancel()
+        gate.countDown()
+        settle()
+        assertTrue("no late text", texts.isEmpty() && problems.isEmpty())
+
+        // The next take hears only its own sound.
+        engine.gate = null
+        engine.heard.clear()
+        listens.clear()
+        TestRecorder.starts = 0
+        start()
+        waitFor("listening again") { isListening() }
+        say(7)
+        stop()
+        phoneWrites(7)
+    }
+}

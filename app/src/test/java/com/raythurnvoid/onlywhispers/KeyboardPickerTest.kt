@@ -60,19 +60,37 @@ class TestKey {
 }
 
 @Implements(value = Recorder::class, isInAndroidSdk = false)
-class TestRecorder {
+internal class TestRecorder {
     @RealObject lateinit var recorder: Recorder
-    private val sound = Channel<ByteArray>(1)
-    @Implementation fun start(scope: CoroutineScope): ReceiveChannel<ByteArray> {
+    private val sound = Channel<ByteArray>(Channel.UNLIMITED)
+    private var take: TakeSound? = null
+    @Implementation fun start(scope: CoroutineScope, take: TakeSound?): ReceiveChannel<ByteArray> {
         starts++
+        last = this
+        this.take = take
+        take?.started = true
         ReflectionHelpers.getField<(Float, Float) -> Unit>(recorder, "onSound")(0f, 0f)
         return sound
     }
     @Implementation fun stop() {
         ReflectionHelpers.setField(recorder, "isStopped", true)
+        take?.end()
         sound.close()
     }
-    companion object { var starts = 0 }
+    fun hear(part: ByteArray) {
+        take?.add(part)
+        sound.trySend(part)
+    }
+    fun fail() {
+        ReflectionHelpers.setField(recorder, "isStopped", true)
+        val error = MicrophoneException(IllegalStateException())
+        take?.end(error)
+        sound.close(error)
+    }
+    companion object {
+        var starts = 0
+        lateinit var last: TestRecorder
+    }
 }
 
 @RunWith(RobolectricTestRunner::class)

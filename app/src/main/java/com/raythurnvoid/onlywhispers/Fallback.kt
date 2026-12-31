@@ -1,0 +1,124 @@
+package com.raythurnvoid.onlywhispers
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.supervisorScope
+
+/** The speech model on the phone found no words. */
+class NoWordsException : Exception()
+
+/** The sound of one take, in memory only. The phone can still write its text when the computer fails. */
+internal class TakeSound {
+    private val parts = mutableListOf<ByteArray>()
+    private var isOver = false
+    /** A microphone was opened for this take. It must never open a second one. */
+    var started = false
+    @Volatile var failure: Exception? = null
+        private set
+    /** The recording ended, also when it failed. */
+    val ended = CompletableDeferred<Unit>()
+    /** The text comes from this phone. */
+    var isLocal = false
+
+    @Synchronized fun add(part: ByteArray) {
+        if (!isOver) parts += part
+    }
+
+    fun end(error: Exception? = null) {
+        failure = error
+        ended.complete(Unit)
+    }
+
+    /** The keyboard can send sound for longer than the take lives. */
+    @Synchronized fun drop() {
+        isOver = true
+        parts.clear()
+    }
+
+    @get:Synchronized val milliseconds get() = parts.sumOf { it.size } / 32L
+
+    /** A pipe can split a sample of two bytes, so its first byte waits for the next part. */
+    @Synchronized fun samples(): Sequence<FloatArray> {
+        val parts = parts.toList()
+        return sequence {
+            var half = ByteArray(0)
+            for (part in parts) {
+                val bytes = half + part
+                yield(FloatArray(bytes.size / 2) {
+                    ((bytes[2 * it + 1].toInt() shl 8) or (bytes[2 * it].toInt() and 0xff)) / 32_768f
+                })
+                half = if (bytes.size % 2 == 0) ByteArray(0) else byteArrayOf(bytes.last())
+            }
+        }
+    }
+}
+
+/**
+ * One order for both keyboards: first the computer, then this phone. Null when nothing is recorded and neither can write.
+ * [computer] gives null when no computer answers before the recording. [recordHere] opens the microphone for this phone.
+ */
+internal suspend fun textFor(take: TakeSound, computer: suspend () -> String?, recordHere: suspend () -> Unit): String? = try {
+    supervisorScope {
+        if (PhoneSpeech.isReady) PhoneSpeech.load()
+        val answer = CompletableDeferred<String?>()
+        // A failed computer must not end the recording. Closing its connection must not hold up the phone.
+        val call = launch {
+            try {
+                answer.complete(computer())
+            } catch (error: Exception) {
+                answer.completeExceptionally(error)
+            }
+        }
+        val limit = launch {
+            fun giveUp() {
+                // This is no Cancel by the user: the computer keeps its text.
+                if (PhoneSpeech.isReady && answer.completeExceptionally(NoAnswerException())) call.cancel()
+            }
+            launch {
+                delay(SEARCH_MS)
+                if (!take.started) giveUp()
+            }
+            take.ended.await()
+            delay(TEXT_MS + take.milliseconds / 10)
+            giveUp()
+        }
+        var problem: Exception? = null
+        try {
+            answer.await()?.let { return@supervisorScope it }
+        } catch (error: Exception) {
+            currentCoroutineContext().ensureActive()
+            if (error is LaptopException && error.code == "no_speech") throw error
+            problem = error
+        } finally {
+            limit.cancel()
+        }
+        if (!PhoneSpeech.isReady) {
+            if (problem != null) throw problem
+            return@supervisorScope null
+        }
+        take.isLocal = true
+        if (!take.started) {
+            problem = null
+            recordHere()
+        }
+        take.ended.await()
+        if (take.milliseconds == 0L) throw take.failure ?: problem ?: NoWordsException()
+        try {
+            PhoneSpeech.text(take).ifEmpty { throw NoWordsException() }
+        } catch (error: PhoneSpeechException) {
+            throw problem ?: error
+        }
+    }
+} finally {
+    take.drop()
+    PhoneSpeech.freeLater()
+}
+
+/** The keyboard of maranza-type waits 30 seconds for the start of a take. */
+private const val SEARCH_MS = 20_000L
+/** After Stop, a computer gets this time and one tenth of the length of the take. */
+private const val TEXT_MS = 10_000L
