@@ -66,7 +66,7 @@ class SetupScreenTest {
     private val activity get() = controller.get()
     /** The computers in the order of their tests. */
     private val tested = mutableListOf<String>()
-    private var answer: suspend (String) -> Pair<Boolean, Boolean>? = { awaitCancellation() }
+    private var answer: suspend (String) -> Boolean = { awaitCancellation() }
 
     private fun pair(name: String) = pairing.add(PairedLaptop(name, EndpointTicket.fromAddr(
         EndpointAddr(SecretKey.generate().public(), null, listOf("192.0.2.5:42158"))).toString()))
@@ -74,11 +74,11 @@ class SetupScreenTest {
     private fun open(action: String? = null, saved: Bundle? = null) {
         val intent = if (action == null) Intent(Intent.ACTION_MAIN) else Intent("com.raythurnvoid.onlywhispers.$action")
         controller = Robolectric.buildActivity(MainActivity::class.java, intent)
-        val check: suspend (Context, Pairing, PairedLaptop) -> Pair<Boolean, Boolean>? = { _, _, laptop ->
+        val check: suspend (Context, Pairing, PairedLaptop) -> Boolean = { _, _, laptop ->
             tested += laptop.label
             answer(laptop.label)
         }
-        ReflectionHelpers.setField(activity, "checkRoutes", check)
+        ReflectionHelpers.setField(activity, "checkRoute", check)
         if (saved == null) controller.setup() else controller.setup(saved)
         clock.idle()
     }
@@ -347,13 +347,13 @@ class SetupScreenTest {
     }
 
     @Test fun aNewStatusDoesNotBreakADrag() {
-        val near = CompletableDeferred<Pair<Boolean, Boolean>>()
+        val near = CompletableDeferred<Boolean>()
         answer = { if (it == "Attic") near.await() else awaitCancellation() }
         val (first, second, third) = openThree()
         val end = drag(0, 1.2f)
         val row = rows.getChildAt(0)
         // A computer answers, the keyboard takes another one, and a new one is paired.
-        near.complete(true to false)
+        near.complete(true)
         pairing.select(pairing.laptops().find { it.label == third }!!.id, automatic = true)
         pair("Library")
         clock.idle()
@@ -459,7 +459,7 @@ class SetupScreenTest {
 
     @Test fun theOpenPageTestsAllComputers() {
         val start = CompletableDeferred<Unit>()
-        val answers = mapOf("Attic" to (true to false), "Studio" to (false to true), "Office" to (true to true), "Old" to null)
+        val answers = mapOf("Attic" to true, "Studio" to false)
         answer = {
             start.await()
             when (it) {
@@ -478,7 +478,7 @@ class SetupScreenTest {
         assertTrue(names.all { state(it) == "Checking…" })
         start.complete(Unit)
         clock.idle()
-        assertEquals(mapOf("Attic" to "Nearby", "Studio" to "Over Tailscale", "Office" to "Nearby", "Old" to "Connected",
+        assertEquals(mapOf("Attic" to "Nearby", "Studio" to "Over Tailscale",
             "Busy" to "Connected", "Older" to "Connected", "Off" to "Not connected", "Blocked" to "Not connected"), names.associateWith(::state))
         seconds(60)
         assertEquals("the order and the choices stay", before, pairing.laptops())
@@ -488,7 +488,7 @@ class SetupScreenTest {
 
     @Test fun aComputerThatFailsIsTestedUntilItAnswers() {
         var isOn = false
-        answer = { if (it == "Attic" || isOn) true to false else throw NoAnswerException() }
+        answer = { if (it == "Attic" || isOn) true else throw NoAnswerException() }
         listOf("Attic", "Studio").forEach(::pair)
         open("COMPUTERS")
         assertEquals("Not connected", state("Studio"))
@@ -573,7 +573,7 @@ class SetupScreenTest {
     }
 
     @Test fun aComputerThatAnsweredIsNotTestedAfterADictation() {
-        answer = { true to false }
+        answer = { true }
         pair("Studio")
         open("COMPUTERS")
         PhoneSpeech.hold()

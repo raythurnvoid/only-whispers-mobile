@@ -58,7 +58,7 @@ class MainActivity : Activity() {
     private var phoneRow: View? = null
     /** The row under the finger. The list does not change until the finger lifts. */
     private var dragged: View? = null
-    private val checkRoutes: suspend (Context, Pairing, PairedLaptop) -> Pair<Boolean, Boolean>? = Laptop.Companion::checkRoutes
+    private val checkRoute: suspend (Context, Pairing, PairedLaptop) -> Boolean = Laptop.Companion::checkRoute
     /** The tests of the open page, by the ID of the computer. */
     private val tests = mutableMapOf<String, Job>()
     /** The text of the last test, by the ID of the computer. */
@@ -514,12 +514,7 @@ class MainActivity : Activity() {
         while (isFree && (states[id] ?: R.string.not_connected) == R.string.not_connected) {
             val laptop = pairing.laptops().find { it.id == id } ?: return@collectLatest
             val state = try {
-                val routes = checkRoutes(this, pairing, laptop)
-                when {
-                    routes == null -> R.string.connected
-                    routes.first -> R.string.is_near
-                    else -> R.string.over_tailscale
-                }
+                if (checkRoute(this, pairing, laptop)) R.string.is_near else R.string.over_tailscale
             } catch (error: CancellationException) {
                 throw error
             } catch (_: UnknownPhoneException) {

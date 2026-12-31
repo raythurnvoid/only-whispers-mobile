@@ -523,33 +523,19 @@ class Laptop private constructor(
         }
 
         // Only for the open computer list, never a background probe. It sends no sound.
-        // The receiver reports where the first packet of each connection arrived.
-        internal suspend fun checkRoutes(context: Context, pairing: Pairing, chosen: PairedLaptop): Pair<Boolean, Boolean>? {
-            val key = pairing.phoneKey()
-            val laptop = connect(context, key, listOf(chosen))
+        // The receiver reports where the first packet arrived: true is nearby, false is Tailscale.
+        internal suspend fun checkRoute(context: Context, pairing: Pairing, chosen: PairedLaptop): Boolean {
+            val laptop = connect(context, pairing.phoneKey(), listOf(chosen))
             val reply = try {
                 laptop.checkVersion(route = true)
-            } catch (error: LaptopException) {
-                // An older peer cannot tell its route.
-                if (error.code == "update" && chosen.tailscale == null) return null
-                throw error
             } finally {
                 laptop.close()
             }
-            val route = reply.optString("route")
-            val target = Tailscale.endpoint(reply.opt("tailscale"))
-            pairing.rememberRoute(chosen.id, target)
-            if (route == "tailscale") return false to true
-            if (route != "local") throw NoAnswerException()
-            if (target == null || !Tailscale.available(context, target)) return true to false
-            val address = EndpointAddr(chosen.address.id(), null, listOf(target))
-            val probe = open(key, chosen, address, RELAY_MS, DICTATION) ?: return true to false
-            return try {
-                true to (probe.checkVersion(route = true).optString("route") == "tailscale")
-            } catch (_: NoAnswerException) {
-                true to false
-            } finally {
-                probe.close()
+            pairing.rememberRoute(chosen.id, Tailscale.endpoint(reply.opt("tailscale")))
+            return when (reply.optString("route")) {
+                "local" -> true
+                "tailscale" -> false
+                else -> throw NoAnswerException()
             }
         }
 
