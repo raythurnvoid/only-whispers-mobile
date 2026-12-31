@@ -194,6 +194,12 @@ class FallbackTest(entry: String) {
         assertTrue("$what. texts $texts, problem ${problem()}", done())
     }
     private fun settle() = repeat(20) { clock.idle(); Thread.sleep(5) }
+    /** A late text needs time on both clocks. */
+    private fun aSecondLater() {
+        settle()
+        clock.idleFor(Duration.ofSeconds(1))
+        settle()
+    }
 
     /** Sends the sound on and fails or answers after [parts] parts. */
     private fun connected(parts: Int = Int.MAX_VALUE, end: suspend () -> String?) {
@@ -422,7 +428,7 @@ class FallbackTest(entry: String) {
         computer = { awaitCancellation() }
         start()
         cancel()
-        settle()
+        aSecondLater()
         assertEquals("no recording after Cancel", 0, recordings())
         assertTrue(texts.isEmpty() && problems.isEmpty() && engine.heard.isEmpty())
     }
@@ -432,7 +438,7 @@ class FallbackTest(entry: String) {
         start()
         say(1)
         cancel()
-        settle()
+        aSecondLater()
         assertEquals("the computer deletes its text", listOf(true), discards)
         assertTrue(texts.isEmpty() && problems.isEmpty() && engine.heard.isEmpty())
     }
@@ -448,7 +454,7 @@ class FallbackTest(entry: String) {
         waitFor("the phone writes") { engine.languages.isNotEmpty() }
         cancel()
         gate.countDown()
-        settle()
+        aSecondLater()
         assertTrue("no late text", texts.isEmpty() && problems.isEmpty())
 
         // The next take hears only its own sound.

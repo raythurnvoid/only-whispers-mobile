@@ -177,6 +177,7 @@ class SetupScreenTest {
         val saved = Bundle()
         controller.saveInstanceState(saved)
         open(saved = saved)
+        assertTrue("the list is open again", isShown(R.id.title))
         assertEquals("Choose a computer", text(R.id.title))
         back()
         assertTrue(activity.isFinishing)
