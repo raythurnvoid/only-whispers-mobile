@@ -183,6 +183,27 @@ class SetupScreenTest {
         assertTrue(activity.isFinishing)
     }
 
+    @Test fun maranzaAsksBeforeItDropsADraft() {
+        pair("Studio")
+        open()
+        val home = ReflectionHelpers.getField<LibraryScreen>(activity, "home")
+        fun ask(answer: Int) {
+            ReflectionHelpers.setField(home, "editor", View(activity))
+            controller.newIntent(Intent("com.raythurnvoid.onlywhispers.COMPUTERS"))
+            clock.idle()
+            assertFalse("the draft is still open", isShown(R.id.setup))
+            ShadowAlertDialog.getLatestAlertDialog().getButton(answer).performClick()
+            clock.idle()
+        }
+        ask(AlertDialog.BUTTON_NEGATIVE)
+        assertFalse(isShown(R.id.setup))
+        ask(AlertDialog.BUTTON_POSITIVE)
+        assertTrue(isShown(R.id.setup))
+        assertEquals("Choose a computer", text(R.id.title))
+        back()
+        assertTrue(activity.isFinishing)
+    }
+
     @Test fun theLauncherOpensTheNormalPageAgain() {
         listOf("Attic", "Studio").forEach(::pair)
         open("COMPUTERS")

@@ -127,10 +127,11 @@ class MainActivity : Activity() {
     private fun openPairing(request: Intent) {
         val wasList = listFromKeyboard
         pairingFromKeyboard = request.action == "com.raythurnvoid.onlywhispers.PAIR"
-        listFromKeyboard = request.action == "com.raythurnvoid.onlywhispers.COMPUTERS"
+        listFromKeyboard = false
         when {
             pairingFromKeyboard -> findLaptop()
-            listFromKeyboard -> {
+            request.action == "com.raythurnvoid.onlywhispers.COMPUTERS" -> home.discardThen {
+                listFromKeyboard = true
                 keyboardSetup = false
                 chooseComputer()
             }

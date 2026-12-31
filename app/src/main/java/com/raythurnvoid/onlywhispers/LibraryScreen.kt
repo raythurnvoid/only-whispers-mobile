@@ -526,7 +526,7 @@ internal class LibraryScreen(
             }
     }
 
-    private fun discardThen(run: () -> Unit) {
+    fun discardThen(run: () -> Unit) {
         if (writing || recording != null) return
         if (editor == null) run() else confirm(activity.getString(R.string.discard_changes), R.string.discard, run)
     }
