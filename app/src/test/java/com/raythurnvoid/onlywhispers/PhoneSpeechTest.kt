@@ -251,15 +251,28 @@ class PhoneSpeechTest {
             fun take() = TakeSound().apply { add(ByteArray(3_200)) }
             engine.language = "it"
             PhoneSpeech.text(take())
+            assertEquals("a sure guess needs one try", listOf("it"), engine.languages.toList())
             engine.language = null
             Locale.setDefault(Locale.forLanguageTag("pt-BR"))
             PhoneSpeech.text(take())
+            assertEquals("the same number of words: the language of the phone", listOf("pt", "en", "it", "pt"), engine.languages.drop(1))
             Locale.setDefault(Locale.GERMANY)
             PhoneSpeech.text(take())
-            assertEquals(listOf("it", "pt", "en"), engine.languages.toList())
+            assertEquals("en", engine.languages.last())
         } finally {
             Locale.setDefault(locale)
         }
+    }
+
+    @Test fun anUnsureGuessTakesTheLanguageWithTheMostWords() = runBlocking {
+        PhoneSpeech.state.value = PhoneSpeech.State(PhoneSpeech.Step.READY)
+        engine.language = null
+        engine.answer = { mapOf("en" to "Averylongsingleword", "it" to "Tre parole qui", "pt" to "")[engine.languages.last()]!! }
+        // 40 seconds in parts of 100 ms.
+        val take = TakeSound().apply { repeat(400) { add(ByteArray(3_200)) } }
+        assertEquals("Tre parole qui", PhoneSpeech.text(take))
+        assertEquals(listOf("en", "it", "pt", "it"), engine.languages.toList())
+        assertEquals("only the start is written in all languages", listOf(30, 30, 30, 40), engine.heard.map { it.size / 16_000 })
     }
 
     @Test fun aSampleSplitByThePipeIsWhole() {

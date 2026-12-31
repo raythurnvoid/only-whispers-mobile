@@ -249,14 +249,16 @@ internal object PhoneSpeech {
         }.ifBlank {
             val louder = louder(sound)
             // The engine can hear another language in the louder sound, and either one can be right.
-            // Not all languages: a wrong one can write wrong words.
             setOf(language(louder), language).firstNotNullOfOrNull { engine.text(it, louder).ifBlank { null } }.orEmpty()
         }.trim()
     }
 
-    /** Each take can have another language. */
+    /** Each take can have another language. When the engine is not sure, the language with the most words wins. */
     private fun language(sound: Sequence<FloatArray>) = engine.language(start(sound))
-        ?: Locale.getDefault().language.takeIf { it in LANGUAGES } ?: LANGUAGES.first()
+        ?: LANGUAGES.sortedByDescending { it == Locale.getDefault().language }.maxBy { language ->
+            // A part is at most 100 ms, so this is not slow for a long take.
+            engine.text(language, sound.take(300)).split(' ').count { it.isNotBlank() }
+        }
 
     /** Android records speech quietly, and the engine can miss all of it. The loudest fifth of the parts shows how loud the voice is. */
     private fun louder(sound: Sequence<FloatArray>): Sequence<FloatArray> {

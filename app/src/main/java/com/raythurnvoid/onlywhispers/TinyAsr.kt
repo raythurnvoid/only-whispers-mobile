@@ -12,7 +12,7 @@ import java.io.IOException
 internal interface SpeechEngine {
     /** Does nothing when the model is loaded already. */
     fun load(folder: File)
-    /** One of "en", "it" and "pt", or null when it cannot decide. */
+    /** One of "en", "it" and "pt", or null when it is not sure. */
     fun language(sound: FloatArray): String?
     fun text(language: String, sound: Sequence<FloatArray>): String
     fun free()
@@ -79,9 +79,10 @@ internal object TinyAsr : SpeechEngine {
 
     override fun language(sound: FloatArray): String? {
         val code = ByteArray(32)
+        val probability = FloatByReference()
         val found = functions.tinylid_detect(languages!!, sound, sound.size.toLong(), PhoneSpeech.LANGUAGES.joinToString(","),
-            code, code.size.toLong(), FloatByReference())
-        return if (found == 1) Native.toString(code) else null
+            code, code.size.toLong(), probability)
+        return if (found == 1 && probability.value >= SURE) Native.toString(code) else null
     }
 
     override fun text(language: String, sound: Sequence<FloatArray>): String {
@@ -121,4 +122,6 @@ internal object TinyAsr : SpeechEngine {
     }
 
     private const val ERROR_BYTES = 512
+    /** Below this, the guess was often wrong for quiet sound. */
+    private const val SURE = 0.1f
 }
