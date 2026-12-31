@@ -5,8 +5,8 @@
     <string name="back_to_practice">Back to practice</string>
     <string name="copy_text">Copy text</string>
     <string name="copied">Copied</string>
-    <string name="copy_shorter">This transcript is too long to copy at once. Select a smaller part to copy.</string>
-    <string name="copy_failed">Couldn’t copy the text. Try again.</string>
+    <string name="copy_shorter">Too long. Select a smaller part</string>
+    <string name="copy_failed">Couldn’t copy. Try again</string>
 
     <color name="ink">#2a1e16</color>
     <color name="ornament">#bf9e6d</color>

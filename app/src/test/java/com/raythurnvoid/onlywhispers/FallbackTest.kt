@@ -316,7 +316,7 @@ class FallbackTest(entry: String) {
         noPhoneModel()
         computer = { throw LaptopException("busy") }
         start()
-        assertEquals("only this keyboard has Google", if (isKeyboard) "Google speech unavailable" else "The laptop is busy", problem())
+        assertEquals("only this keyboard has Google", if (isKeyboard) "Google speech unavailable" else "The computer is busy", problem())
         assertEquals(0, recordings())
     }
 
@@ -415,7 +415,7 @@ class FallbackTest(entry: String) {
         say(1)
         stop()
         waitFor("a message") { problem() != null }
-        assertEquals("The laptop heard no words", problem())
+        assertEquals("The computer heard no words", problem())
         settle()
         assertTrue(texts.isEmpty() && engine.heard.isEmpty())
     }

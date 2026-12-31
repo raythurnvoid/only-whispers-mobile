@@ -103,7 +103,7 @@ If no computer connects and the speech model is not on your phone, the keyboard 
 Google's system speech services. It prefers on-device speech.
 Google writes only in your phone's language. Wait for
 **Listening**. Google can finish when you pause. You can also tap **Stop** or **Cancel**.
-Sometimes Google hears only a part. The keyboard still writes it and tells you to check the text.
+Sometimes Google hears only a part. The keyboard still writes it and says so.
 
 The regular Google service may send speech online. **Allow Google** lets it start
 automatically now and on future attempts when no computer or on-device model is

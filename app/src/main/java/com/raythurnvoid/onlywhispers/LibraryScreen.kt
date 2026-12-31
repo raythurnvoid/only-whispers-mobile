@@ -271,22 +271,14 @@ internal class LibraryScreen(
 
     private fun state(message: Int, retry: Boolean = false) {
         if (message != 0) notice.setText(message)
-        val emptyWords = message == R.string.empty_dictionary || message == R.string.no_words
-        val firstRun = message == R.string.empty_home || emptyWords
+        val emptyWords = message == R.string.first_word || message == R.string.no_words
+        val firstRun = message == R.string.first_dictation || emptyWords
         notice.show(message != 0 && !firstRun)
         root.findViewById<View>(R.id.first_run).show(firstRun)
         if (firstRun) {
             root.findViewById<View>(R.id.ledger).show(!emptyWords)
             root.findViewById<View>(R.id.spellings).show(emptyWords)
-            root.findViewById<TextView>(R.id.first_title).setText(when (message) {
-                R.string.empty_dictionary -> R.string.first_word
-                R.string.no_words -> R.string.no_words
-                else -> R.string.first_dictation
-            })
-            root.findViewById<TextView>(R.id.first_help).apply {
-                show(message != R.string.no_words)
-                setText(message)
-            }
+            root.findViewById<TextView>(R.id.first_title).setText(message)
         }
         list.show(!firstRun)
         reconnect.show(retry)
@@ -313,7 +305,7 @@ internal class LibraryScreen(
         root.findViewById<View>(R.id.word_help).show(words && canAdd)
         day.show(!words && rows.count != 0)
         newer.show(!words && rows.pages.firstOrNull()?.stringOrNull("previous") != null)
-        heading.setText(if (words) R.string.dictionary else if (canRead && rows.count == 0 && message == R.string.empty_home)
+        heading.setText(if (words) R.string.dictionary else if (canRead && rows.count == 0 && message == R.string.first_dictation)
             R.string.welcome else if (rows.count != 0) R.string.welcome_back else R.string.home)
         for (id in listOf(R.id.home, R.id.words)) {
             val button = root.findViewById<Button>(id)
@@ -423,9 +415,9 @@ internal class LibraryScreen(
                     !words && retention == "off" -> R.string.history_off
                     !words && retention == "starting" -> R.string.not_ready_history
                     rows.count > 0 -> 0
-                    !words -> R.string.empty_home
+                    !words -> R.string.first_dictation
                     term.isNotEmpty() -> R.string.empty_search
-                    connection.hello.allowed("changeWords") -> R.string.empty_dictionary
+                    connection.hello.allowed("changeWords") -> R.string.first_word
                     else -> R.string.no_words
                 })
                 if (words && direction >= 0 && page.stringOrNull("next") != null) list.post {

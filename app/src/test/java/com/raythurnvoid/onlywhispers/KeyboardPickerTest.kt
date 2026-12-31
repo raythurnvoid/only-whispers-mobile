@@ -641,7 +641,7 @@ class KeyboardPickerTest {
         ReflectionHelpers.setField(keyboard, "mStartedInputConnection", null)
         speech.triggerOnError(SpeechRecognizer.ERROR_NO_MATCH)
         clock.idle()
-        assertEquals("Your text is ready", status)
+        assertEquals("Tap the field to add your text", status)
         ReflectionHelpers.setField(keyboard, "mStartedInputConnection", connection)
         repeat(2) { keyboard.onStartInputView(field, true) }
         assertEquals("Google heard only part of this", status)
@@ -668,7 +668,6 @@ class KeyboardPickerTest {
         clock.idle()
         assertEquals("the last words, once", listOf("Tomorrow morning"), inserts)
         assertEquals("the user must check it", "Google heard only part of this", status)
-        assertEquals("Check the text.", view.findViewById<TextView>(R.id.more).text.toString())
     }
 
     @Test fun googleEndsWithAnEmptyTextAfterItHeardWords() {
@@ -1001,7 +1000,7 @@ class KeyboardPickerTest {
         ReflectionHelpers.setField(keyboard, "mStartedInputConnection", null)
         result(speech)
         clock.idle()
-        assertEquals("Your text is ready", status)
+        assertEquals("Tap the field to add your text", status)
         assertFalse("Home" in view.findViewById<TextView>(R.id.more).text)
         assertTrue(inserts.isEmpty())
         ReflectionHelpers.setField(keyboard, "mStartedInputConnection", fieldConnection)

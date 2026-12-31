@@ -162,13 +162,6 @@
                         android:gravity="center"
                         android:layout_marginTop="22dp"
                         android:textSize="17sp" />
-                    <TextView
-                        android:id="@+id/first_help"
-                        style="@style/Reading"
-                        android:gravity="center"
-                        android:layout_marginTop="10dp"
-                        android:paddingHorizontal="28dp"
-                        android:textColor="@color/muted_ink" />
                 </LinearLayout>
             </ScrollView>
             <ListView

@@ -93,8 +93,8 @@ class DailyUseTest {
             NoConnectionException("Home"),
         ).map { context.problemText(it) }
         assertEquals(texts.size, texts.toSet().size)
-        assertEquals("Connection lost.\nYour text is on My laptop, on Home.", texts[9])
-        assertEquals("Connection lost.\nLook on My laptop, on Home. Not there? Say it again.", texts[10])
+        assertEquals("Your text is on My laptop", texts[9])
+        assertEquals("Check My laptop for your text", texts[10])
         // The message of an error can hold an address.
         assertFalse(context.problemText(Exception("192.0.2.1")).contains("192"))
     }

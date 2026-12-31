@@ -474,8 +474,7 @@ class DictationKeyboard : InputMethodService() {
             currentCoroutineContext().ensureActive()
             if (finish(text)) return
             waitingText = text
-            showProblem(target?.takeUnless { take.isLocal }?.let { getString(R.string.tap_field, it.label) }
-                ?: getString(R.string.text_ready), R.drawable.check)
+            showProblem(getString(R.string.text_ready), R.drawable.check)
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
@@ -640,7 +639,7 @@ class DictationKeyboard : InputMethodService() {
             Step.ALLOW -> getString(R.string.google_explain)
             Step.STARTING, Step.LISTENING, Step.WRITING ->
                 if (google != null && !localGoogle) getString(R.string.google_online_note) else null
-            Step.PROBLEM -> problem.substringAfter("\n", "").takeIf { it != getString(R.string.say_again) + "." }
+            Step.PROBLEM -> problem.substringAfter("\n", "")
             else -> null
         }
         more.show(more.text.isNotEmpty())

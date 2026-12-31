@@ -77,9 +77,6 @@ class MainActivity : Activity() {
             showResult("")
         }
         scope.launch {
-            ReadyService.status.collect { showKeyboardInfo() }
-        }
-        scope.launch {
             PhoneSpeech.state.collect { phoneRow?.let(::showPhone) }
         }
         if (Build.VERSION.SDK_INT >= 33) {
@@ -158,15 +155,6 @@ class MainActivity : Activity() {
             getSystemService(InputMethodManager::class.java).enabledInputMethodList.any { it.packageName == packageName }) {
             ReadyService.start(this)
         }
-    }
-
-    private fun showKeyboardInfo() {
-        if (!keyboardSetup) return
-        val online = getSharedPreferences("keyboard", MODE_PRIVATE).getBoolean(GoogleSpeech.ONLINE, false)
-        val state = ReadyService.status.value
-        findViewById<TextView>(R.id.keyboard_info).text = getString(R.string.keyboard_info,
-            getString(if (online) R.string.google_granted else R.string.google_ask),
-            if (state == 0) "" else "\n" + getString(state))
     }
 
     private fun chooseComputer() {
@@ -283,10 +271,10 @@ class MainActivity : Activity() {
         if (keyboardSetup) {
             val keyboards = getSystemService(InputMethodManager::class.java).enabledInputMethodList
             return listOf(
-                Step(R.string.step_keyboard, R.string.why_keyboard, R.drawable.keyboard, R.string.turn_on, keyboards.any { it.packageName == packageName }) {
+                Step(R.string.step_keyboard, 0, R.drawable.keyboard, R.string.turn_on, keyboards.any { it.packageName == packageName }) {
                     startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
                 },
-                Step(R.string.step_microphone, R.string.why_microphone, R.drawable.speak, R.string.allow, Microphone.isAllowed(this)) {
+                Step(R.string.step_microphone, 0, R.drawable.speak, R.string.allow, Microphone.isAllowed(this)) {
                     requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 0)
                 },
             )
@@ -316,16 +304,13 @@ class MainActivity : Activity() {
         findViewById<View>(R.id.one).show(isOne)
         findViewById<View>(R.id.add).show(!keyboardSetup && laptops.isNotEmpty() && localNetworkAllowed())
         findViewById<View>(R.id.keyboard_setup).show(!keyboardSetup)
-        findViewById<View>(R.id.keyboard_info).show(keyboardSetup && Microphone.real)
-        findViewById<View>(R.id.order_info).show(!isOne && !keyboardSetup && laptops.size > 1)
-        showKeyboardInfo()
         findViewById<View>(R.id.return_home).show(chosen != null && localNetworkAllowed())
         findViewById<View>(R.id.main).show(keyboardSetup || next != null || chosen != null)
         when {
             keyboardSetup -> {
                 steps.forEachIndexed { i, step ->
                     list.addView(stepRow(list).also {
-                        showStep(it, i + 1, step.name, if (step == next) getString(step.why) else null, step.isDone, step == next)
+                        showStep(it, i + 1, step.name, null, step.isDone, step == next)
                     })
                 }
                 list.addView(stepRow(list).also { showComputers(it, laptops) })
@@ -366,7 +351,7 @@ class MainActivity : Activity() {
         val name = if (laptops.size > 1) R.string.computers else R.string.step_computer
         val names = laptops.voiceOrder().joinToString { it.label }.ifEmpty { getString(R.string.why_computer) }
         showStep(row, 3, name, names, laptops.isNotEmpty())
-        if (laptops.isEmpty()) return action(row, name, R.string.search_computer) { findLaptop() }
+        if (laptops.isEmpty()) return action(row, name, R.string.search) { findLaptop() }
         action(row, name, R.string.edit_text) {
             keyboardSetup = false
             showResult("")
@@ -381,7 +366,7 @@ class MainActivity : Activity() {
             PhoneSpeech.Step.NONE -> getString(R.string.phone_optional)
             PhoneSpeech.Step.DOWNLOADING -> getString(R.string.phone_downloading, percent)
             PhoneSpeech.Step.TESTING -> getString(R.string.phone_testing)
-            PhoneSpeech.Step.READY -> getString(R.string.phone_ready)
+            PhoneSpeech.Step.READY -> null
             PhoneSpeech.Step.TOO_SLOW -> getString(R.string.phone_slow)
             PhoneSpeech.Step.STOPPED -> getString(R.string.phone_stopped)
             PhoneSpeech.Step.FULL -> getString(R.string.not_saved)
@@ -423,6 +408,7 @@ class MainActivity : Activity() {
         }
         row.findViewById<TextView>(R.id.name).run {
             text = if (why != null) twoLines(getString(name), why) else getString(name)
+            if (isNext) setTextColor(getColor(R.color.ink))
             contentDescription = if (isDone) getString(R.string.done, text) else null
         }
     }

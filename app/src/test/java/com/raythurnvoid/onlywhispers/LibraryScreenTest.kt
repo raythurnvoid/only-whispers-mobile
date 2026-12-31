@@ -471,7 +471,7 @@ class LibraryScreenTest {
         screen.afterRecording(reply, "one")
         val note = activity.findViewById<TextView>(R.id.detail_note).text.toString()
         assertTrue("show why saving is off", activity.getString(R.string.history_off) in note)
-        assertTrue("explain the missing large result", "too long" in note)
+        assertTrue("explain the missing large result", activity.getString(R.string.large_result) in note)
     }
 
     @Test fun shortScreenCanSelectAndCopyAfterRefusal() {
@@ -603,7 +603,6 @@ class LibraryScreenTest {
         assertEquals(View.GONE, activity.findViewById<View>(R.id.ledger).visibility)
         val title = activity.findViewById<TextView>(R.id.first_title)
         assertEquals(activity.getString(if (editable) R.string.first_word else R.string.no_words), title.text)
-        assertEquals(if (editable) View.VISIBLE else View.GONE, activity.findViewById<View>(R.id.first_help).visibility)
         assertEquals(if (editable) 0xff934306.toInt() else 0xffffb16e.toInt(), activity.getColor(R.color.tab_ink))
         val add = activity.findViewById<Button>(R.id.add_words)
         val query = activity.findViewById<EditText>(R.id.query)

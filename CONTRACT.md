@@ -96,13 +96,13 @@ Repeat steps 2 to 4 for the next computer on a fresh Home open. If discovery end
 
 **No laptop answers the explicit connection test.** The phone shows:
 
-> No answer. Open Only Whispers on your computer and check the connection.
+> Open Only Whispers on your computer
 
 **A paired laptop answers the search, but not the connection.** iroh can lose its port on the laptop after a change of the network. Then the phone shows:
 
-> Can’t connect to <name>. Check Settings → Phone on that computer.
+> Couldn’t connect to <name>
 
-It does not show this after a refusal, a Cancel or a lost connection. It also does not show it while pairing: a QR code has no name yet, and the name from the open search comes from a stranger. There it says "No answer. …".
+It does not show this after a refusal, a Cancel or a lost connection. It also does not show it while pairing: a QR code has no name yet, and the name from the open search comes from a stranger. There it says "No answer from your computer".
 
 | Case without a VPN route | Search and connection waits |
 |---|---|
@@ -205,16 +205,16 @@ Why a close code: after Stop the phone cannot reset its stream any more (iroh an
 
 | Case | Text on the phone | Comes after |
 |---|---|---|
-| Connection lost before Stop | "Connection lost. Say it again." | 30 to 35 s, or at once when Only Whispers closes |
-| The laptop closes with `too many`, before or after Stop | "The laptop is busy. Try again in a moment." The recording stops | at once |
-| The answer is `busy` | "The laptop is busy. Try again in a moment." The words are gone, the user must say them again | after Stop, not before |
-| The laptop closes before Stop with another reason (`one stream`, `late`, `failed`) | "Connection lost. Say it again." The recording stops | at once |
-| Connection lost, the laptop has all the sound | "Connection lost. Your text is on <name>, on Home." | 30 to 35 s |
-| Connection lost, not sure. Also when Only Whispers closes | "Connection lost. Look on <name>, on Home. Not there? Say it again." | 30 to 35 s, or at once when Only Whispers closes |
-| The laptop closes after Stop with another reason (`one stream`, `late`, `failed`) | the same text: "Connection lost. Look on <name>, on Home. Not there? Say it again." | at once |
-| The text is there, but no field has the focus any more (some apps take it away when the keyboard changes) | "Your text is ready. Tap the text field to put it there. It is also on <name>, on Home." | at once |
-| Our keyboard ended while it was open (a crash, an update, a restart of the phone), and Android opened it again | "This keyboard stopped by itself. Look on the laptop, on Home. Not there? Say it again." It does not record then, because nobody tapped the microphone | at the next tap on a field |
-| Connection fine, but no answer | "<name> needs too long. Look there, on Home. Not there? Say it again." | 120 s |
+| Connection lost before Stop | "Connection lost" and the button **Say it again** | 30 to 35 s, or at once when Only Whispers closes |
+| The laptop closes with `too many`, before or after Stop | "The computer is busy". The recording stops | at once |
+| The answer is `busy` | "The computer is busy". The words are gone, the user must say them again | after Stop, not before |
+| The laptop closes before Stop with another reason (`one stream`, `late`, `failed`) | "Connection lost" and the button **Say it again**. The recording stops | at once |
+| Connection lost, the laptop has all the sound | "Your text is on <name>" | 30 to 35 s |
+| Connection lost, not sure. Also when Only Whispers closes | "Check <name> for your text" | 30 to 35 s, or at once when Only Whispers closes |
+| The laptop closes after Stop with another reason (`one stream`, `late`, `failed`) | the same text: "Check <name> for your text" | at once |
+| The text is there, but no field has the focus any more (some apps take it away when the keyboard changes) | "Tap the field to add your text" | at once |
+| Our keyboard ended while it was open (a crash, an update, a restart of the phone), and Android opened it again | "The keyboard stopped". It does not record then, because nobody tapped the microphone | at the next tap on a field |
+| Connection fine, but no answer | "<name> is slow. Check there for your text" | 120 s |
 
 ## Rules
 
@@ -304,7 +304,7 @@ The first 4 bytes as a number (big-endian), modulo 1,000,000, with zeros in fron
 
 1. The laptop has message 4 and the click of its user. It saves the phone, then sends message 5. If it cannot save, it refuses and does not send message 5.
 2. The phone checks that the ID in the ticket is the ID of the connection, saves the laptop, then closes the connection with code 0 and reason `paired`.
-   If the ID is wrong or the phone cannot save, it closes with code 1 and reason `cancelled`. When it cannot save, it says: "Not paired. This phone could not save the laptop. Is its storage full?"
+   If the ID is wrong or the phone cannot save, it closes with code 1 and reason `cancelled`. When it cannot save, it says: "Couldn’t save. Check phone storage".
 3. The laptop sees `paired` in `closeReason()`: the phone is in the list on the page. It sees `cancelled`: the phone saved nothing, so the laptop takes back only the entry of this phone. An older entry of this phone comes back. All other phones stay as they are now, because the user can remove one in the meantime.
 
 "They don't match" on the laptop also counts after "Codes match", until the laptop has `paired`: it closes the connection (see Refuse) and takes back the entry of this phone. The phone can say "Paired" in this case, and the text of the laptop says what to do. In all other cases the laptop has the phone too when the phone says "Paired".
@@ -341,7 +341,7 @@ In the last case the laptop cannot know if the phone has the message. It keeps t
 
 | On the list of the phone | What the user sees |
 |---|---|
-| No computer after 5 seconds | Check the same Wi-Fi and open "Pair a phone". Search continues. The QR option stays visible. |
+| No computer after 5 seconds | "No computers found. On your computer, open Settings → Phone". Search continues. The QR option stays visible. |
 | No permission for the local network | the question of Android first |
 | Two laptops with the same name | two rows. Only equal digits show that it is the right laptop. No digits or other digits: tap "They don't match" and take the other row |
 

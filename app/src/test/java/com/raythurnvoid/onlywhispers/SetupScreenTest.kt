@@ -98,7 +98,7 @@ class SetupScreenTest {
     @Test fun withoutAComputerTheSetupPageOpens() {
         open()
         assertEquals("Set up Only Whispers", text(R.id.title))
-        assertEquals("Enable the keyboard\nTurn on Only Whispers in Android settings.", row(0))
+        assertEquals("Enable the keyboard", row(0))
         assertEquals("Allow microphone access", row(1))
         assertEquals("Turn on", text(R.id.main))
         assertEquals("Search", button(2).text)
@@ -114,7 +114,7 @@ class SetupScreenTest {
         assertEquals("Start dictating", text(R.id.main))
         tap(activity.findViewById(R.id.main))
         assertTrue(isShown(R.id.try_field) && activity.findViewById<View>(R.id.try_field).hasFocus())
-        assertEquals("Use Android’s keyboard switcher to choose Only Whispers.", text(R.id.result))
+        assertEquals("Switch to the Only Whispers keyboard", text(R.id.result))
         activity.findViewById<TextView>(R.id.try_field).text = "My first words"
         tap(activity.findViewById(R.id.main))
         assertEquals("a second tap keeps the text", "My first words", text(R.id.try_field))
@@ -123,17 +123,17 @@ class SetupScreenTest {
     @Test fun showsEachStateOfTheSpeechModel() {
         open()
         for ((step, line, action) in listOf(
-            Triple(PhoneSpeech.Step.NONE, "Optional. English, Italian and Portuguese.", "Download (38 MB)"),
-            Triple(PhoneSpeech.Step.DOWNLOADING, "Downloading · 42%", null),
-            Triple(PhoneSpeech.Step.TESTING, "Checking the speed of this phone…", null),
-            Triple(PhoneSpeech.Step.READY, "Ready", "Remove (43 MB)"),
-            Triple(PhoneSpeech.Step.TOO_SLOW, "This phone is too slow for it.", "Try again"),
-            Triple(PhoneSpeech.Step.STOPPED, "The download stopped. Check your internet connection.", "Try again"),
-            Triple(PhoneSpeech.Step.FULL, "Couldn’t save. Check your phone’s storage.", "Try again"),
+            Triple(PhoneSpeech.Step.NONE, "\nOptional · EN, IT, PT", "Download (38 MB)"),
+            Triple(PhoneSpeech.Step.DOWNLOADING, "\nDownloading · 42%", null),
+            Triple(PhoneSpeech.Step.TESTING, "\nTesting speed…", null),
+            Triple(PhoneSpeech.Step.READY, "", "Remove (43 MB)"),
+            Triple(PhoneSpeech.Step.TOO_SLOW, "\nThis phone is too slow", "Try again"),
+            Triple(PhoneSpeech.Step.STOPPED, "\nDownload stopped", "Try again"),
+            Triple(PhoneSpeech.Step.FULL, "\nCouldn’t save. Check phone storage", "Try again"),
         )) {
             PhoneSpeech.state.value = PhoneSpeech.State(step, 42)
             clock.idle()
-            assertEquals("Speech on this phone\n$line", row(3))
+            assertEquals("Speech on this phone$line", row(3))
             assertEquals(action, button(3).takeIf { it.isShown }?.text)
             assertEquals(step == PhoneSpeech.Step.DOWNLOADING, rows.getChildAt(3).findViewById<View>(R.id.progress).isShown)
         }
@@ -166,7 +166,6 @@ class SetupScreenTest {
         listOf("Attic", "Studio", "Office").forEach(::pair)
         open("COMPUTERS")
         assertEquals("Choose a computer", text(R.id.title))
-        assertEquals("Maranza prefers computers in this order.", text(R.id.order_info))
         assertEquals("the current computer is first until the user moves one", "Attic", names().first())
         tap(activity.findViewById(R.id.keyboard_setup))
         assertEquals("Setup", text(R.id.title))

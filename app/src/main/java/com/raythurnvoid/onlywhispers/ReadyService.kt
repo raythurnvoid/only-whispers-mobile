@@ -63,7 +63,6 @@ class ReadyService : Service() {
             val notification = Notification.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.laptop)
                 .setContentTitle(getString(R.string.ready_title))
-                .setContentText(getString(R.string.ready_notice))
                 .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
                 .setOngoing(true)
                 .addAction(Notification.Action.Builder(null, getString(R.string.stop),
