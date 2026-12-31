@@ -540,7 +540,10 @@ class DictationKeyboard : InputMethodService() {
     private fun write(text: String): Boolean {
         val field = currentInputEditorInfo ?: return false
         if (!hasField() || changedField(field) || isPassword(field.inputType)) return false
-        return currentInputConnection.commitText(fieldText(text, field.inputType), 1)
+        val isWritten = currentInputConnection.commitText(fieldText(text, field.inputType), 1)
+        // This keyboard closes now, so its own status line cannot say it.
+        if (isWritten && google?.isPart == true) Toast.makeText(this, R.string.google_part, Toast.LENGTH_LONG).show()
+        return isWritten
     }
 
     private fun record(scope: CoroutineScope): ReceiveChannel<ByteArray> {

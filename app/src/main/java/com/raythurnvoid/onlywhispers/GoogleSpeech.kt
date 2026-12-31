@@ -29,6 +29,9 @@ internal class SpeechProblem(val messageId: Int) : Exception()
 /** One keyboard take. The Google service owns the microphone from start to finish. */
 internal class GoogleSpeech(private val context: Context) {
     private var finish: (() -> Unit)? = null
+    /** Google ended early, so the text can miss words. */
+    var isPart = false
+        private set
 
     fun stop() = finish?.invoke()
 
@@ -108,6 +111,7 @@ internal class GoogleSpeech(private val context: Context) {
                     override fun onError(error: Int) {
                         // Google can hear words and still end without a text.
                         if (error == SpeechRecognizer.ERROR_NO_MATCH && heard.isNotEmpty()) {
+                            if (!result.isCompleted) isPart = true
                             result.complete(heard)
                             return
                         }

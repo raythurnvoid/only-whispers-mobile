@@ -49,6 +49,7 @@ import org.robolectric.annotation.Implements
 import org.robolectric.annotation.RealObject
 import org.robolectric.shadows.ShadowApplication
 import org.robolectric.shadows.ShadowSpeechRecognizer
+import org.robolectric.shadows.ShadowToast
 import org.robolectric.util.ReflectionHelpers
 import java.time.Duration
 import javax.crypto.spec.SecretKeySpec
@@ -511,6 +512,8 @@ class KeyboardPickerTest {
 
     private fun words(text: String) = Bundle().apply { putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION, arrayListOf(text)) }
 
+    private val onlyPart = "Google heard only part of this. Check the text."
+
     private fun googleHears(vararg texts: String) {
         supported(true)
         speech.triggerOnReadyForSpeech(Bundle())
@@ -528,6 +531,7 @@ class KeyboardPickerTest {
         result(speech)
         clock.idle()
         assertEquals("the last words, once", listOf("Tomorrow morning"), inserts)
+        assertEquals("the user must check it", onlyPart, ShadowToast.getTextOfLatestToast())
     }
 
     @Test fun googleEndsWithAnEmptyTextAfterItHeardWords() {
@@ -538,6 +542,19 @@ class KeyboardPickerTest {
         speech.triggerOnResults(words(""))
         clock.idle()
         assertEquals(listOf("Tomorrow morning"), inserts)
+        assertEquals(onlyPart, ShadowToast.getTextOfLatestToast())
+    }
+
+    @Test fun aNormalGoogleTextHasNoMessage() {
+        service(true)
+        open(false)
+        googleHears("Tomorrow")
+        tap(R.id.stop)
+        speech.triggerOnResults(words("Tomorrow morning"))
+        speech.triggerOnError(SpeechRecognizer.ERROR_NO_MATCH)
+        clock.idle()
+        assertEquals(listOf("Tomorrow morning"), inserts)
+        assertNull("nothing to check", ShadowToast.getLatestToast())
     }
 
     @Test fun wordsThatGoogleHeardAreGoneAfterCancel() {
@@ -548,6 +565,7 @@ class KeyboardPickerTest {
         speech.triggerOnError(SpeechRecognizer.ERROR_NO_MATCH)
         clock.idle()
         assertEquals(emptyList<String>(), inserts)
+        assertNull("no message after Cancel", ShadowToast.getLatestToast())
     }
 
     @Test fun wordsOfAnOlderTakeAreNeverUsed() {
