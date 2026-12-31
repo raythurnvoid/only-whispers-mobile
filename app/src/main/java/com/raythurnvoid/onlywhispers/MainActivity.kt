@@ -10,19 +10,14 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import android.provider.Settings
-import android.text.Editable
 import android.text.SpannableStringBuilder
 import android.text.Spanned
-import android.text.TextWatcher
 import android.text.style.ImageSpan
 import android.text.style.TextAppearanceSpan
 import android.view.MotionEvent
 import android.view.View
-import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
-import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.ImageView
@@ -75,7 +70,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         setContentView(R.layout.main)
-        // The try field can hold a text of the user. Keep it out of the list of recent apps.
+        // Home shows texts of the user. Keep them out of the list of recent apps.
         if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
         pairing = Pairing(this)
         PhoneSpeech.open(this)
@@ -95,21 +90,7 @@ class MainActivity : Activity() {
                 goBack()
             }
         }
-        val practice = findViewById<TextView>(R.id.try_field)
-        val open = findViewById<Button>(R.id.open_transcript)
-        open.setOnClickListener { openTranscript(practice.text.toString()) }
-        practice.addTextChangedListener(object : TextWatcher {
-            override fun afterTextChanged(text: Editable) {
-                open.visibility = if (text.isNotEmpty()) View.VISIBLE else View.GONE
-            }
-            override fun beforeTextChanged(text: CharSequence, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(text: CharSequence, start: Int, before: Int, count: Int) {}
-        })
         findViewById<View>(R.id.add).setOnClickListener { findLaptop() }
-        findViewById<View>(R.id.page).setOnApplyWindowInsetsListener { page, insets ->
-            if (Build.VERSION.SDK_INT >= 30) measureKeyboard(insets.getInsets(WindowInsets.Type.ime()).bottom)
-            page.onApplyWindowInsets(insets)
-        }
         if (savedInstanceState == null) openPairing(intent)
         else {
             pairingFromKeyboard = savedInstanceState.getBoolean("pairingFromKeyboard")
@@ -147,13 +128,6 @@ class MainActivity : Activity() {
         }
     }
 
-    /** The voice keyboard gets the height of the keyboard that the user opens in the try field. */
-    private fun measureKeyboard(height: Int) {
-        if (height <= 0 || isInMultiWindowMode || !findViewById<View>(R.id.try_field).hasFocus()) return
-        val chosen = Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
-        if (chosen?.startsWith("$packageName/") == false) saveKeyboardHeight(height)
-    }
-
     override fun onResume() {
         super.onResume()
         if (isFinishing) return
@@ -162,10 +136,7 @@ class MainActivity : Activity() {
     }
 
     private fun startChecks() {
-        if (Microphone.isAllowed(this) && pairing.laptops().isNotEmpty() &&
-            getSystemService(InputMethodManager::class.java).enabledInputMethodList.any { it.packageName == packageName }) {
-            ReadyService.start(this)
-        }
+        if (pairing.laptops().isNotEmpty()) ReadyService.start(this)
     }
 
     private fun chooseComputer() {
@@ -259,20 +230,6 @@ class MainActivity : Activity() {
         super.onStop()
     }
 
-    internal fun openTranscript(value: String): TranscriptView {
-        val dialog = Dialog(this, R.style.App)
-        dialog.window!!.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        dialog.setContentView(R.layout.transcript)
-        val view = dialog.findViewById<TranscriptView>(R.id.transcript)
-        view.fitsSystemWindows = true
-        view.showText(value)
-        view.findViewById<View>(R.id.back).setOnClickListener { dialog.dismiss() }
-        dialog.setOnDismissListener { detail = null }
-        detail = dialog
-        dialog.show()
-        return view
-    }
-
     override fun onDestroy() {
         home.leave()
         scope.cancel()
@@ -281,17 +238,6 @@ class MainActivity : Activity() {
 
     /** What the big button does, in this order. */
     private fun steps(): List<Step> {
-        if (keyboardSetup) {
-            val keyboards = getSystemService(InputMethodManager::class.java).enabledInputMethodList
-            return listOf(
-                Step(R.string.step_keyboard, 0, R.drawable.keyboard, R.string.turn_on, keyboards.any { it.packageName == packageName }) {
-                    startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
-                },
-                Step(R.string.step_microphone, 0, R.drawable.speak, R.string.allow, Microphone.isAllowed(this)) {
-                    requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 0)
-                },
-            )
-        }
         return listOf(
             Step(R.string.step_network, R.string.why_network, R.drawable.wifi, R.string.allow, localNetworkAllowed()) {
                 requestPermissions(arrayOf(Manifest.permission.ACCESS_LOCAL_NETWORK), 0)
@@ -302,10 +248,9 @@ class MainActivity : Activity() {
 
     private fun showPage() {
         if (!setup || dragged != null) return
-        val steps = steps()
         val laptops = pairing.laptops()
         val chosen = laptops.find { it.selected }
-        val next = steps.firstOrNull { !it.isDone }
+        val next = if (keyboardSetup) null else steps().firstOrNull { !it.isDone }
         findViewById<TextView>(R.id.title).setText(when {
             keyboardSetup -> if (laptops.isEmpty()) R.string.setup_title else R.string.keyboard_setup
             laptops.isEmpty() -> R.string.pair_computer
@@ -313,20 +258,14 @@ class MainActivity : Activity() {
         })
         val list = findViewById<LinearLayout>(R.id.list)
         list.removeAllViews()
-        val isOne = next != null && !keyboardSetup
-        findViewById<View>(R.id.one).show(isOne)
+        findViewById<View>(R.id.one).show(next != null)
         findViewById<View>(R.id.add).show(!keyboardSetup && laptops.isNotEmpty() && localNetworkAllowed())
         findViewById<View>(R.id.keyboard_setup).show(!keyboardSetup)
-        findViewById<View>(R.id.return_home).show(chosen != null && localNetworkAllowed())
+        findViewById<View>(R.id.return_home).show(!keyboardSetup && chosen != null && localNetworkAllowed())
         findViewById<View>(R.id.main).show(keyboardSetup || next != null)
         testAll(if (keyboardSetup || next != null) emptyList() else laptops)
         when {
             keyboardSetup -> {
-                steps.forEachIndexed { i, step ->
-                    list.addView(stepRow(list).also {
-                        showStep(it, i + 1, step.name, null, step.isDone, step == next)
-                    })
-                }
                 list.addView(stepRow(list).also { showComputers(it, laptops) })
                 list.addView(stepRow(list).also(::showPhone))
             }
@@ -334,7 +273,11 @@ class MainActivity : Activity() {
             else -> showLaptops(list, laptops)
         }
         if (next != null) return button(next.button, next.start)
-        if (keyboardSetup) button(R.string.start_dictating, ::startDictating)
+        // Home needs a computer. Without one, the next page tells how to pair it.
+        if (keyboardSetup) button(R.string.home) {
+            keyboardSetup = false
+            if (laptops.isEmpty()) showResult("") else openHome()
+        }
     }
 
     private fun button(text: Int, action: () -> Unit) = findViewById<Button>(R.id.main).run {
@@ -342,21 +285,10 @@ class MainActivity : Activity() {
         setOnClickListener { action() }
     }
 
-    private fun startDictating() {
-        val field = findViewById<EditText>(R.id.try_field)
-        if (field.visibility != View.VISIBLE) {
-            val chosen = Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
-            showResult(if (chosen?.startsWith("$packageName/") == true) "" else getString(R.string.switch_keyboard))
-            field.show(true)
-        }
-        field.requestFocus()
-        getSystemService(InputMethodManager::class.java).showSoftInput(field, 0)
-    }
-
     private fun showComputers(row: View, laptops: List<PairedLaptop>) {
         val name = if (laptops.size > 1) R.string.computers else R.string.step_computer
         val names = laptops.voiceOrder().joinToString { it.label }.ifEmpty { getString(R.string.why_computer) }
-        showStep(row, 3, name, names, laptops.isNotEmpty())
+        showStep(row, 1, name, names, laptops.isNotEmpty())
         if (laptops.isEmpty()) return action(row, name, R.string.search) { findLaptop() }
         action(row, name, R.string.edit_text) {
             keyboardSetup = false
@@ -377,7 +309,7 @@ class MainActivity : Activity() {
             PhoneSpeech.Step.STOPPED -> getString(R.string.phone_stopped)
             PhoneSpeech.Step.FULL -> getString(R.string.not_saved)
         }
-        showStep(row, 4, name, state, step == PhoneSpeech.Step.READY)
+        showStep(row, 2, name, state, step == PhoneSpeech.Step.READY)
         // TalkBack reads each new state, but not each percent.
         row.findViewById<View>(R.id.name).accessibilityLiveRegion =
             if (step == PhoneSpeech.Step.DOWNLOADING) View.ACCESSIBILITY_LIVE_REGION_NONE else View.ACCESSIBILITY_LIVE_REGION_POLITE
@@ -401,20 +333,14 @@ class MainActivity : Activity() {
         setOnClickListener { start() }
     }
 
-    private fun showStep(row: View, number: Int, name: Int, why: String?, isDone: Boolean, isNext: Boolean = false) {
+    private fun showStep(row: View, number: Int, name: Int, why: String?, isDone: Boolean) {
         row.findViewById<TextView>(R.id.number).run {
-            val (color, disc) = when {
-                isDone -> R.color.laurel to R.color.paper
-                isNext -> R.color.tab_ink to R.color.tab_stone
-                else -> R.color.muted_ink to R.color.paper
-            }
             text = if (isDone) "✓" else "$number"
-            setTextColor(getColor(color))
-            backgroundTintList = getColorStateList(disc)
+            setTextColor(getColor(if (isDone) R.color.laurel else R.color.muted_ink))
+            backgroundTintList = getColorStateList(R.color.paper)
         }
         row.findViewById<TextView>(R.id.name).run {
             text = if (why != null) twoLines(getString(name), why) else getString(name)
-            if (isNext) setTextColor(getColor(R.color.ink))
             contentDescription = if (isDone) getString(R.string.done, text) else null
         }
     }
@@ -636,8 +562,6 @@ class MainActivity : Activity() {
             this.text = text
             visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
         }
-        findViewById<View>(R.id.try_field).show(false)
-        findViewById<TextView>(R.id.try_field).text = ""
         showPage()
     }
 

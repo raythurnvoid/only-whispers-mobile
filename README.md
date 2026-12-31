@@ -1,22 +1,23 @@
 # Only Whispers for Android
 
-Use your phone as a voice keyboard. Your computer turns speech into text.
-If no computer answers, your phone can write the text itself with a small speech model.
-Without that model, the keyboard checks for Google speech on your phone.
+Dictate on your phone with the [maranza-type](https://github.com/raythurnvoid/maranza-type) keyboard.
+Your computer turns speech into text. If no computer answers, your phone can write the text itself
+with a small speech model. Dictation works only with maranza-type.
 With a newer desktop app, you can also open recordings, edit transcripts
 and manage Dictionary words from your phone.
 
 ## What you need
 
 - An ARM64 Android phone running Android 10 or later.
+- The [maranza-type](https://github.com/raythurnvoid/maranza-type) keyboard on the phone.
 - For the best text, a computer running [Only Whispers](https://github.com/raythurnvoid/only-whispers/releases/latest).
   Keep it awake with the app open and speech recognition ready.
   Both devices must be on the same local network for pairing.
-- Without a computer, download the speech model for your phone (38 MB) in **Setup**, or use Google speech.
+- Without a computer, download the speech model for your phone (38 MB) in **Setup**.
 
 | Desktop version | Phone features |
 | --- | --- |
-| 0.1.80 | Nearby pairing and keyboard dictation. Home can ask you to update the computer. |
+| 0.1.80 | Nearby pairing and dictation. Home can ask you to update the computer. |
 | 0.1.83 or later | Also use Home, recording in the app, Dictionary and, on Windows, a saved Tailscale connection. |
 
 For a new setup, use desktop 0.1.83 or later.
@@ -27,11 +28,9 @@ For Tailscale, enable it on both devices and connect nearby first.
 1. On your phone, open [Android releases](https://github.com/raythurnvoid/only-whispers-mobile/releases/latest).
    Under **Assets**, download the file that ends in `.apk`. The `.sha256` file is a checksum.
    Open the APK. If Android asks, allow installs from that source. You can turn that permission off afterwards.
-2. Open Only Whispers on the phone. **Setup** opens. Tap **Turn on** to enable the keyboard in
-   Android's settings. Return to the app and tap **Allow** for the microphone.
-3. Both other rows are optional. **Computer** pairs a computer, see below.
-   **Speech on this phone** downloads the speech model.
-4. Tap **Start dictating** and try it in the text field.
+2. Open Only Whispers on the phone. **Setup** opens. Both rows are optional.
+   **Computer** pairs a computer, see below. **Speech on this phone** downloads the speech model.
+3. Tap **Home**. Then dictate with maranza-type.
 
 ## Pair a computer
 
@@ -44,14 +43,8 @@ For Tailscale, enable it on both devices and connect nearby first.
 3. Choose your computer. Tap **Codes match** on both devices only if all six digits match.
    Or tap **Scan QR code**, allow camera access and scan the code on the computer.
 
-## Dictate your first message
-
-1. In a notes app, tap a text field. Use Android's keyboard switcher to choose **Only Whispers**.
-2. Wait for the keyboard to show the destination and **Listening**. Speak, then tap **Stop**.
-   The text goes into the field. If prompted, tap the field again.
-
 To open **Setup** again after pairing, tap the computer name at the top of Home, then **Setup**.
-On desktop 0.1.80, an update message in Home does not block the keyboard.
+On desktop 0.1.80, an update message in Home does not block dictation.
 
 ## Speech on this phone
 
@@ -77,54 +70,27 @@ A computer gives better text. Know these limits of the phone model:
 
 ## Choose a computer
 
-Tap the computer name in Home or the voice keyboard to choose a computer for both.
-The keyboard shows the current computer first, then other ready computers. It shows
-computers being checked and disconnected computers below them. Only ready computers
-can be picked. Before you speak, the microphone stays off while you choose.
-During a recording, keep it or confirm that you want to discard it and speak again.
+Tap the computer name in Home to see your computers. The open list tests each one, without sound.
+Tap a computer to open it in Home. Drag the computers into the order in which maranza-type tries them.
+The first one that is ready gets the dictation. This never moves a recording or sends a take twice.
 
-If the current computer stops answering, the keyboard remembers the first available
-replacement. It stays there when the old computer returns. This does not move Home,
-change a recording or send a take twice. A fresh Home still tries your last manual
-choice first. Tap a computer in Home to check it on its own.
+## Background checks
 
-## How the keyboard starts
+With a paired computer, opening the app or maranza-type starts background checks,
+so that a dictation starts faster. They use more battery. They pause when the phone locks or
+the screen goes off. They never use the microphone. Android can stop them.
+If you see the notification, you can also tap **Stop** there.
 
-With the keyboard set up, opening the app or using the voice keyboard starts
-background checks. These use more battery. They pause when the phone locks or
-the screen goes off. Checks never use the microphone. Android can stop the
-service. If you see its notification, you can also tap **Stop** there.
+## Google speech
 
-On a tap, the keyboard can use a ready computer while the current one is still
-connecting. A pending check alone does not change the saved choice. If no computer
-answers promptly, it uses the speech model on your phone, or else Google speech. Wait for **Listening** before speaking.
+Without a computer and without the speech model, maranza-type can open Google speech through this app
+and go back. Google needs the Only Whispers keyboard turned on in the Android settings, and one press
+on **Record** in Home to allow the microphone.
 
-## Google speech in the keyboard
-
-If no computer connects and the speech model is not on your phone, the keyboard looks for
-Google's system speech services. It prefers on-device speech.
-Google writes only in your phone's language. Wait for
-**Listening**. Google can finish when you pause. You can also tap **Stop** or **Cancel**.
-Sometimes Google hears only a part. The keyboard still writes it and says so.
-
-The regular Google service may send speech online. **Allow Google** lets it start
-automatically now and on future attempts when no computer or on-device model is
-available. Earlier grants still apply. Without a grant you can cancel before
-any speech goes online. If Google speech is missing or the
-language is unavailable, connect a computer or check Google's speech settings.
+It prefers on-device speech and writes only in your phone's language. The regular Google service may
+send speech online. **Allow Google** lets it start automatically now and later. Without it you can cancel
+before any speech goes online. Sometimes Google hears only a part. The app still writes it and says so.
 Google results go to the text field only. They never become a recording in Home.
-
-## Use it from maranza-type
-
-The [maranza-type](https://github.com/raythurnvoid/maranza-type) keyboard can send speech
-to your computer through this app. It stays open while you speak. If no computer answers or it
-fails, the speech model on your phone writes the text. No other app can use this connection.
-
-Without a computer and without that model, newer versions of Maranza open this voice keyboard for you.
-It uses Google speech and goes back to Maranza. For this, turn on the Only Whispers keyboard in the
-keyboard settings of Android.
-
-Drag the computers in the list into the order in which Maranza tries them.
 
 ## Where your data goes
 
@@ -132,7 +98,7 @@ Pair only a phone you trust. Desktop 0.1.83 also gives previously paired phones 
 to transcripts, saved audio and Dictionary words. This includes editing and deleting.
 Remove phones you no longer trust on the computer before upgrading.
 
-For computer dictation, audio goes to the computer shown in the keyboard while you speak.
+For computer dictation, audio goes to the computer shown in maranza-type while you speak.
 The computer sends the text back. Its settings control what it saves and whether it
 sends audio or text to online services.
 The speech model on your phone sends nothing. The app downloads it from Hugging Face.

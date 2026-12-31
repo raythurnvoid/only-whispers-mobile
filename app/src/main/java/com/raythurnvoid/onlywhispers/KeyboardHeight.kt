@@ -9,10 +9,10 @@ private fun Context.heights() = getSharedPreferences("height", Context.MODE_PRIV
 
 private fun Context.orientation() = resources.configuration.orientation
 
-/** [height] is the real one of the normal keyboard, with Android's bar under it. */
-fun Context.saveKeyboardHeight(height: Int) = heights().edit().putInt("${orientation()}", height).apply()
-
-/** With Android's [bar] under it. Nothing is saved: then it is the height of HeliBoard with its normal settings. */
+/**
+ * With Android's [bar] under it. Versions before 0.6.2 saved the height of the normal keyboard. Nothing writes it any
+ * more, because the test field is gone. Nothing is saved: then it is the height of HeliBoard with its normal settings.
+ */
 fun Context.keyboardHeight(bar: Int): Int {
     val saved = heights().getInt("${orientation()}", 0)
     if (saved > 0) return saved

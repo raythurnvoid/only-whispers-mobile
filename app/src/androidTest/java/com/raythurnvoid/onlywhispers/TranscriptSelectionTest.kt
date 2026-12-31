@@ -24,7 +24,9 @@ class TranscriptSelectionTest {
             val sentence = "Café 🌻."
             val full = "Start. $sentence End."
             scenario.onActivity { activity ->
-                detail = activity.openTranscript(full)
+                detail = activity.layoutInflater.inflate(R.layout.transcript, null) as TranscriptView
+                activity.setContentView(detail)
+                detail.showText(full)
             }
             instrumentation.waitForIdleSync()
             scenario.onActivity { activity ->

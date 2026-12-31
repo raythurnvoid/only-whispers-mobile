@@ -269,7 +269,7 @@ class LibraryScreenTest {
         open()
         tap(R.id.new_text)
         val clipboard = activity.getSystemService(android.content.ClipboardManager::class.java)
-        for (id in listOf(R.id.query, R.id.draft, R.id.try_field)) {
+        for (id in listOf(R.id.query, R.id.draft)) {
             val input = activity.findViewById<EditText>(id)
             input.setText("A quiet day")
             input.setSelection(2, 7)
@@ -536,13 +536,10 @@ class LibraryScreenTest {
             view.findViewById<View>(R.id.save).bottom <= view.height)
     }
 
-    @Test fun leavingSetupErasesPracticeAndStatus() {
-        val draft = activity.findViewById<EditText>(R.id.try_field)
+    @Test fun leavingSetupErasesTheStatus() {
         val result = activity.findViewById<TextView>(R.id.result)
-        draft.setText("Old computer")
         result.text = "Old result"
         tap(R.id.return_home)
-        assertEquals("practice is private to the old computer", "", draft.text.toString())
         assertEquals("", result.text.toString())
     }
 

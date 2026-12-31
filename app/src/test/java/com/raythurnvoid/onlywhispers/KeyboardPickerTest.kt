@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.ResolveInfo
 import android.content.pm.ServiceInfo
+import android.content.res.Configuration
 import android.os.Bundle
 import android.os.Looper
 import android.os.SystemClock
@@ -808,6 +809,13 @@ class KeyboardPickerTest {
         assertEquals("May send speech online", view.findViewById<TextView>(R.id.more).text)
         assertEquals(0, starts)
         tap(R.id.cancel)
+    }
+
+    @Test fun aHeightThatAnOldVersionSavedIsUsed() {
+        val normal = keyboard.keyboardHeight(0)
+        keyboard.getSharedPreferences("height", Context.MODE_PRIVATE).edit().putInt("${Configuration.ORIENTATION_PORTRAIT}", 777).commit()
+        assertNotEquals(777, normal)
+        assertEquals(777, keyboard.onCreateInputView().minimumHeight)
     }
 
     @Test fun unrelatedProviderCannotStart() {

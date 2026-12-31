@@ -55,8 +55,6 @@
     <string name="microphone_failed">The microphone did not work</string>
     <string name="stopped">The keyboard stopped</string>
     <string name="failed">This did not work</string>
-    <string name="step_keyboard">Enable the keyboard</string>
-    <string name="step_microphone">Allow microphone access</string>
     <string name="step_network">Allow local network access</string>
     <string name="step_pair">Find a computer</string>
     <string name="step_computer">Computer</string>
@@ -72,10 +70,7 @@
     <string name="phone_slow">This phone is too slow</string>
     <string name="phone_stopped">Download stopped</string>
     <string name="step_action">%1$s, %2$s</string>
-    <string name="start_dictating">Start dictating</string>
-    <string name="switch_keyboard">Switch to the Only Whispers keyboard</string>
     <string name="done">%1$s, done</string>
-    <string name="turn_on">Turn on</string>
     <string name="allow">Allow</string>
     <string name="refused">Allow it in Android settings</string>
     <string name="search">Search</string>
@@ -107,5 +102,4 @@
     <string name="remove">Remove</string>
     <string name="remove_laptop">Remove %1$s from this phone?</string>
     <string name="try_again">Try again</string>
-    <string name="try_hint">Tap here, then speak</string>
 </resources>

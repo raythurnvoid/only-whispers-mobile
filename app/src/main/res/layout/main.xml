@@ -108,24 +108,6 @@
                 android:paddingVertical="8dp"
                 android:visibility="gone" />
 
-            <com.raythurnvoid.onlywhispers.PrivateInput
-                android:id="@+id/try_field"
-                style="@style/PrivateField"
-                android:layout_marginHorizontal="18dp"
-                android:layout_marginTop="8dp"
-                android:hint="@string/try_hint"
-                android:importantForAutofill="no"
-                android:importantForContentCapture="no"
-                android:inputType="textMultiLine|textCapSentences"
-                android:visibility="gone" />
-
-            <Button
-                android:id="@+id/open_transcript"
-                style="@style/Tool"
-                android:layout_gravity="center_horizontal"
-                android:text="@string/open_transcript"
-                android:visibility="gone" />
-
             <Space
                 android:layout_width="match_parent"
                 android:layout_height="8dp" />

@@ -25,7 +25,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
-/** Started by the visible app or a new keyboard session. No recording or automatic restart. */
+/** Started by the visible app or by a keyboard. No recording or automatic restart. */
 class ReadyService : Service() {
     private val scope = MainScope()
     private val prepare: suspend (Context, ReadyComputers) -> Unit = Laptop.Companion::prepare

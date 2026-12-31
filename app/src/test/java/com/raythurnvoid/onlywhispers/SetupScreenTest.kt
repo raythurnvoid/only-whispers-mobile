@@ -1,6 +1,5 @@
 package com.raythurnvoid.onlywhispers
 
-import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
@@ -13,8 +12,6 @@ import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 import android.view.accessibility.AccessibilityManager
-import android.view.inputmethod.InputMethodInfo
-import android.view.inputmethod.InputMethodManager
 import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.RadioButton
@@ -86,12 +83,6 @@ class SetupScreenTest {
         clock.idle()
     }
 
-    private fun enableKeyboard() {
-        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
-        shadowOf(app.getSystemService(InputMethodManager::class.java)).setEnabledInputMethodInfoList(
-            listOf(InputMethodInfo(app.packageName, "Keyboard", "Only Whispers", null)))
-    }
-
     private fun text(id: Int) = activity.findViewById<TextView>(id).text.toString()
     private fun isShown(id: Int) = activity.findViewById<View>(id).isShown
     private val rows get() = activity.findViewById<LinearLayout>(R.id.list)
@@ -134,26 +125,51 @@ class SetupScreenTest {
     @Test fun withoutAComputerTheSetupPageOpens() {
         open()
         assertEquals("Set up Only Whispers", text(R.id.title))
-        assertEquals("Enable the keyboard", row(0))
-        assertEquals("Allow microphone access", row(1))
-        assertEquals("Turn on", text(R.id.main))
-        assertEquals("Search", button(2).text)
-        assertEquals("Download (38 MB)", button(3).text)
+        assertEquals(2, rows.childCount)
+        assertEquals("Computer\nOptional", row(0))
+        assertEquals("Search", button(0).text)
+        assertEquals("Speech on this phone\nOptional · EN, IT, PT", row(1))
+        assertEquals("Download (38 MB)", button(1).text)
+        assertEquals("Home", text(R.id.main))
         assertFalse("nothing to return to", isShown(R.id.return_home))
         back()
         assertTrue(activity.isFinishing)
     }
 
-    @Test fun optionalStepsDoNotBlockTheFirstDictation() {
-        enableKeyboard()
+    @Test fun homeWithoutAComputerTellsHowToPairOne() {
         open()
-        assertEquals("Start dictating", text(R.id.main))
         tap(activity.findViewById(R.id.main))
-        assertTrue(isShown(R.id.try_field) && activity.findViewById<View>(R.id.try_field).hasFocus())
-        assertEquals("Switch to the Only Whispers keyboard", text(R.id.result))
-        activity.findViewById<TextView>(R.id.try_field).text = "My first words"
+        assertEquals("Pair a computer", text(R.id.title))
+        assertEquals("On your computer, open Settings\u00A0→\u00A0Phone", text(R.id.state))
+        assertEquals("Search", text(R.id.main))
+        tap(activity.findViewById(R.id.keyboard_setup))
+        assertEquals("the way back", "Set up Only Whispers", text(R.id.title))
+    }
+
+    @Test fun setupOfAPairedPhoneEndsInHome() {
+        pair("Studio")
+        open("COMPUTERS")
+        tap(activity.findViewById(R.id.keyboard_setup))
+        assertEquals("Setup", text(R.id.title))
+        assertEquals(2, rows.childCount)
+        assertEquals("Computer\nStudio", row(0))
+        assertFalse("one button to Home is enough", isShown(R.id.return_home))
         tap(activity.findViewById(R.id.main))
-        assertEquals("a second tap keeps the text", "My first words", text(R.id.try_field))
+        assertFalse(isShown(R.id.setup))
+        assertTrue(isShown(R.id.library))
+    }
+
+    /** Dictation is in maranza-type. So this app needs no keyboard and no microphone for the background checks. */
+    @Test fun theChecksStartWithoutOurKeyboardAndWithoutTheMicrophone() {
+        assertFalse(Microphone.isAllowed(app))
+        pair("Studio")
+        open()
+        assertEquals(ReadyService::class.java.name, shadowOf(app).nextStartedService?.component?.className)
+    }
+
+    @Test fun noChecksWithoutAComputer() {
+        open()
+        assertNull(shadowOf(app).nextStartedService)
     }
 
     @Test fun showsEachStateOfTheSpeechModel() {
@@ -169,14 +185,13 @@ class SetupScreenTest {
         )) {
             PhoneSpeech.state.value = PhoneSpeech.State(step, 42)
             clock.idle()
-            assertEquals("Speech on this phone$line", row(3))
-            assertEquals(action, button(3).takeIf { it.isShown }?.text)
-            assertEquals(step == PhoneSpeech.Step.DOWNLOADING, rows.getChildAt(3).findViewById<View>(R.id.progress).isShown)
+            assertEquals("Speech on this phone$line", row(1))
+            assertEquals(action, button(1).takeIf { it.isShown }?.text)
+            assertEquals(step == PhoneSpeech.Step.DOWNLOADING, rows.getChildAt(1).findViewById<View>(R.id.progress).isShown)
         }
     }
 
     @Test fun pairedUsersDoNotSeeSetupAgain() {
-        shadowOf(app).grantPermissions(Manifest.permission.ACCESS_LOCAL_NETWORK)
         pair("Studio")
         open()
         assertFalse(isShown(R.id.setup))
@@ -184,15 +199,15 @@ class SetupScreenTest {
 
     @Test fun pairingFromSetupStaysThere() {
         open()
-        tap(button(2))
+        tap(button(0))
         val search = shadowOf(activity).nextStartedActivityForResult
         pair("Studio")
         shadowOf(activity).receiveResult(search.intent, Activity.RESULT_OK, Intent())
         controller.pause().resume()
         clock.idle()
         assertEquals("Setup", text(R.id.title))
-        assertEquals("Computer\nStudio", row(2))
-        tap(button(2))
+        assertEquals("Computer\nStudio", row(0))
+        tap(button(0))
         assertEquals("Edit opens the list", "Choose a computer", text(R.id.title))
     }
 
@@ -468,7 +483,7 @@ class SetupScreenTest {
         seconds(60)
         assertEquals("the order and the choices stay", before, pairing.laptops())
         assertEquals("a test sends no sound", 0, NoConnection.count)
-        assertFalse(isShown(R.id.main) || isShown(R.id.result) || isShown(R.id.try_field))
+        assertFalse(isShown(R.id.main) || isShown(R.id.result))
     }
 
     @Test fun aComputerThatFailsIsTestedUntilItAnswers() {
