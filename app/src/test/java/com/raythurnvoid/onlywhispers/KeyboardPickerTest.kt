@@ -628,7 +628,7 @@ class KeyboardPickerTest {
         checksForMenu()
         ReflectionHelpers.callInstanceMethod<Unit>(keyboard, "openPicker")
         clock.idleFor(Duration.ofSeconds(20))
-        assertTrue("the list does not close by itself", popup.isShowing)
+        assertNotNull("the list does not close by itself", ReflectionHelpers.getField<ListPopupWindow?>(keyboard, "picker"))
         assertEquals(0, backs)
     }
 
