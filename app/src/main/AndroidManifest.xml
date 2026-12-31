@@ -65,6 +65,10 @@
                 <action android:name="com.raythurnvoid.onlywhispers.PAIR" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
+            <intent-filter>
+                <action android:name="com.raythurnvoid.onlywhispers.COMPUTERS" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
         </activity>
 
         <activity

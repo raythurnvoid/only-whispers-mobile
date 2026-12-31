@@ -10,7 +10,11 @@
     <string name="pair_computer">Pair a computer</string>
     <string name="choose_computer">Choose a computer</string>
     <string name="computer_button">Choose a computer. Current selection: %1$s.</string>
-    <string name="keyboard_setup">Keyboard setup</string>
+    <string name="keyboard_setup">Setup</string>
+    <string name="setup_title">Set up Only Whispers</string>
+    <string name="move_up">Move up</string>
+    <string name="move_down">Move down</string>
+    <string name="order_info">Maranza prefers computers in this order.</string>
     <string name="nickname">Rename on this phone</string>
     <string name="choice_failed">Couldn’t save. Check your phone’s storage.</string>
     <string name="connecting">Connecting…</string>

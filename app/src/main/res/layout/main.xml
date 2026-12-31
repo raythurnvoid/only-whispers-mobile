@@ -78,6 +78,15 @@
                     android:id="@+id/keyboard_info"
                     style="@style/Reading"
                     android:padding="8dp"
+                    android:textColor="@color/muted_ink"
+                    android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/order_info"
+                    style="@style/Reading"
+                    android:padding="8dp"
+                    android:text="@string/order_info"
+                    android:textColor="@color/muted_ink"
                     android:visibility="gone" />
             </LinearLayout>
 
