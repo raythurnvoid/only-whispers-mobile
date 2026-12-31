@@ -80,6 +80,7 @@ class VoiceService : Service() {
         override fun cancel() {
             checkCaller()
             scope.launch {
+                searchedAt = null
                 take?.cancelled = true
                 work?.cancel()
             }
@@ -111,7 +112,6 @@ class VoiceService : Service() {
         val previous = work
         previous?.cancel()
         take = next
-        searchedAt = null
         work = scope.launch {
             previous?.join()
             try {

@@ -133,10 +133,9 @@ class VoiceServiceTest {
         clock.idle()
         assertFalse("Cancel", VoiceService.hasJustSearched())
         take { null }
-        take { awaitCancellation() }
         voice.cancel()
         clock.idle()
-        assertFalse("the take before the cancelled one", VoiceService.hasJustSearched())
+        assertFalse("Cancel after the answer", VoiceService.hasJustSearched())
         take { start -> start(studio); throw LostSoundException() }
         assertFalse("the microphone was open", VoiceService.hasJustSearched())
     }
