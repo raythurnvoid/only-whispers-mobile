@@ -57,7 +57,7 @@ class NoConnection {
         val connection = object : Connection(NoHandle) {
             override suspend fun openBi(): Nothing = throw NoAnswerException()
             override fun closeReason() = if (laptop.name == "Busy") "too many" else "unknown device"
-            override fun close(code: Long, reason: ByteArray) {}
+            override fun close(errorCode: Long, reason: ByteArray) {}
         }
         return Laptop::class.java.getDeclaredConstructor(PairedLaptop::class.java, Endpoint::class.java, Connection::class.java)
             .apply { isAccessible = true }.newInstance(laptop, null, connection)
@@ -579,6 +579,7 @@ class SetupScreenTest {
     private fun openWithLateAnswer(): CompletableDeferred<Unit> {
         val closed = CompletableDeferred<Unit>()
         answer = {
+            if (it != "Studio") awaitCancellation()
             // Closing the connection finishes even if the page has gone away.
             withContext(NonCancellable) { closed.await() }
             true
@@ -589,11 +590,14 @@ class SetupScreenTest {
     }
 
     @Test fun aLateAnswerCannotRestartTestsAfterThePageCloses() {
+        pair("Office")
         val closed = openWithLateAnswer()
+        assertEquals(setOf("Office", "Studio"), tested.toSet())
         controller.pause().stop()
+        tested.clear()
         closed.complete(Unit)
         clock.idle()
-        assertEquals("no new test after closing", 1, tested.size)
+        assertEquals("a late answer from Studio must not restart Office", emptyList<String>(), tested)
     }
 
     @Test fun aLateAnswerIsIgnoredWhenDictationStarts() {
