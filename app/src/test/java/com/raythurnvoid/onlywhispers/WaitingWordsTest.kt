@@ -30,6 +30,7 @@ class WaitingWordsTest {
     private val pairing = Pairing(app)
     private val studio = pc("Studio")
     private val computer = Computer()
+    private val others = mutableMapOf<String, Computer>()
     private var online = true
     private var owner: ServiceController<ReadyService>? = null
 
@@ -43,10 +44,12 @@ class WaitingWordsTest {
         var actions = """["words","changeWords"]"""
         var connections = 0
         var open = false
+        var dial: suspend () -> Unit = {}
         var before: suspend (List<String>) -> Unit = {}
         var after: () -> Unit = {}
 
-        fun connect(): LibraryControl {
+        suspend fun connect(): LibraryControl {
+            dial()
             if (open) throw LaptopException("busy")
             open = true
             connections++
@@ -88,7 +91,7 @@ class WaitingWordsTest {
         val prepare: suspend (Context, ReadyComputers) -> Unit = { _, computers ->
             computers.refresh { if (online) KeyboardPath(it, it.address, Laptop.RELAY_MS) else null }
         }
-        val connect: suspend (Context, Pairing, PairedLaptop) -> LibraryControl = { _, _, _ -> computer.connect() }
+        val connect: suspend (Context, Pairing, PairedLaptop) -> LibraryControl = { _, _, laptop -> (others[laptop.id] ?: computer).connect() }
         ReflectionHelpers.setField(controller.get(), "prepare", prepare)
         ReflectionHelpers.setField(controller.get(), "connect", connect)
         controller.get().onStartCommand(Intent(), 0, 1)
@@ -209,6 +212,17 @@ class WaitingWordsTest {
         assertTrue(computer.requests.isEmpty())
     }
 
+    @Test fun aComputerThatRefusesWhileItClosesGetsTheWordLater() {
+        pairing.add(studio)
+        computer.dial = { throw LaptopException("denied") }
+        start()
+        add("Kiita")
+        assertEquals("this is not a No to the word", listOf("Kiita"), pairing.words(studio))
+        computer.dial = {}
+        reconnect()
+        assertEquals(listOf("Kiita"), computer.words)
+    }
+
     @Test fun aBusyComputerGetsThreeTriesForEachConnection() {
         pairing.add(studio)
         computer.before = { throw LaptopException("busy") }
@@ -266,6 +280,28 @@ class WaitingWordsTest {
         add("Green")
         assertEquals("after Home closes", listOf("Kiita", "Blue", "Green"), computer.words)
         assertEquals(2, computer.connections)
+    }
+
+    @Test fun homeDoesNotWaitForAComputerThatIsGone() {
+        shadowOf(app).grantPermissions(android.Manifest.permission.ACCESS_LOCAL_NETWORK)
+        val office = pc("Office")
+        val desk = pc("Desk")
+        for (laptop in listOf(studio, office, desk)) pairing.add(laptop)
+        for (laptop in listOf(office, desk)) others[laptop.id] = Computer().apply { dial = { awaitCancellation() } }
+        val home = home()
+        computer.dial = { awaitCancellation() }
+        start()
+        add("Kiita")
+        assertEquals("nobody answers", 0, computer.connections)
+        computer.dial = {}
+        home.open(pairing.laptops().single { it.id == studio.id })
+        clock.idle()
+        assertEquals("Home is open at once and sends the word", listOf("Kiita"), computer.words)
+        for (other in others.values) other.dial = {}
+        clock.idleFor(Duration.ofSeconds(11))
+        for (other in others.values) assertEquals("the others get it after that", listOf("Kiita"), other.words)
+        home.leave()
+        clock.idle()
     }
 
     @Test fun homeWaitsUntilTheWordsAreSent() {

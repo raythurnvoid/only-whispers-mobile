@@ -26,7 +26,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
-import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 
 /** All private views belong to one visible session on one computer. */
@@ -151,7 +150,7 @@ internal class LibraryScreen(
         work {
             val candidates = if (file == null && receipt == null) listOf(target) + others else listOf(target)
             // Even a refused hello or a lost reply belongs to the computer that answered.
-            val connection = WaitingWords.turn.withLock { connect(candidates) { if (isActive) showComputer(it) } }
+            val connection = WaitingWords.connectHome { connect(candidates) { if (isActive) showComputer(it) } }
             if (!isActive) {
                 connection.close()
                 return@work

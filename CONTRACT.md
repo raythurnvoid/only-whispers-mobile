@@ -354,7 +354,7 @@ In the last case the laptop cannot know if the phone has the message. It keeps t
 | Side | Saves | Where |
 |---|---|---|
 | Laptop | for each phone: ID, name, date of the pairing | settings of Only Whispers. Nothing here is secret |
-| Phone | its own key, and for each laptop: ID, name, relay, addresses | encrypted with Android's key store, not in backups |
+| Phone | its own key, and for each laptop: ID, name, relay, addresses, waiting words from maranza-type | encrypted with Android's key store, not in backups |
 
 - The same device again (same ID) replaces its old entry. There are never two entries with one ID.
 - A name is text from another device. Cut it to 60 characters, remove control characters, and show it as text, never as HTML. The phone sends its model. The laptop sends `os.hostname()`.
