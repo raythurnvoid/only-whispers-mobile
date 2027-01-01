@@ -15,7 +15,6 @@ import android.view.accessibility.AccessibilityManager
 import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.RadioButton
-import android.widget.ScrollView
 import android.widget.TextView
 import computer.iroh.Connection
 import computer.iroh.Endpoint
@@ -99,7 +98,7 @@ class SetupScreenTest {
     private fun isShown(id: Int) = activity.findViewById<View>(id).isShown
     private val rows get() = activity.findViewById<LinearLayout>(R.id.list)
     private fun row(index: Int) = rows.getChildAt(index).findViewById<TextView>(R.id.name).text.toString()
-    private fun button(index: Int) = rows.getChildAt(index).findViewById<TextView>(R.id.action)
+    private val model get() = activity.findViewById<View>(R.id.phone_model)
     private fun tap(view: View) {
         view.performClick()
         clock.idle()
@@ -125,48 +124,97 @@ class SetupScreenTest {
     }
 
     @Before fun reset() {
+        ReflectionHelpers.setField(PhoneSpeech, "folder", null)
         PhoneSpeech.open(app)
         PhoneSpeech.state.value = PhoneSpeech.State(PhoneSpeech.Step.NONE)
         NoConnection.count = 0
     }
 
     @After fun close() {
+        PhoneSpeech.phoneOnly = false
         PhoneSpeech.state.value = PhoneSpeech.State(PhoneSpeech.Step.NONE)
     }
 
-    @Test fun withoutAComputerTheSetupPageOpens() {
+    @Test
+    @Config(shadows = [TestRecorder::class])
+    fun unpairedHomeRecordsAndCopiesWithoutAComputer() {
+        shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        PhoneSpeech.phoneOnly = true
+        PhoneSpeech.engine = TestEngine()
+        PhoneSpeech.state.value = PhoneSpeech.State(PhoneSpeech.Step.READY)
         open()
-        assertEquals("Set up Only Whispers", text(R.id.title))
-        assertEquals(2, rows.childCount)
-        assertEquals("Computer\nOptional", row(0))
-        assertEquals("Search", button(0).text)
-        assertEquals("Speech on this phone\nOptional · EN, IT, PT", row(1))
-        assertEquals("Download (38 MB)", button(1).text)
-        assertEquals("Home", text(R.id.main))
-        assertFalse("nothing to return to", isShown(R.id.return_home))
+        assertTrue(isShown(R.id.record))
+        tap(activity.findViewById(R.id.record))
+        val dialog = ReflectionHelpers.getField<android.app.Dialog>(activity, "local")
+        TestRecorder.last.hear(ByteArray(3200) { 24 })
+        dialog.cancel()
+        ShadowAlertDialog.getLatestAlertDialog().getButton(AlertDialog.BUTTON_NEGATIVE).performClick()
+        assertTrue("Cancel keeps the recording", dialog.isShowing)
+        tap(dialog.findViewById(R.id.finish_take)!!)
+        val until = System.nanoTime() + 5_000_000_000
+        while (dialog.findViewById<View>(R.id.passage) == null && System.nanoTime() < until) {
+            clock.idle()
+            Thread.sleep(5)
+        }
+        assertEquals("From the phone", dialog.findViewById<TextView>(R.id.passage)!!.text.toString())
+        assertEquals("This phone · Not saved", dialog.findViewById<TextView>(R.id.detail_note)!!.text)
+        controller.pause().stop().restart().start().resume()
+        assertTrue(dialog.isShowing)
+        tap(dialog.findViewById(R.id.copy_text)!!)
+        assertEquals("From the phone", app.getSystemService(android.content.ClipboardManager::class.java)
+            .primaryClip!!.getItemAt(0).text)
+        assertEquals(0, NoConnection.count)
+        tap(dialog.findViewById(R.id.back)!!)
+        assertFalse(dialog.isShowing)
+    }
+
+    @Test fun unavailablePhoneInHomeOpensInferenceWithoutRecording() {
+        PhoneSpeech.phoneOnly = true
+        open()
+        tap(activity.findViewById(R.id.record))
+        assertTrue(isShown(R.id.setup))
+        assertTrue(isShown(R.id.action))
+        assertTrue(PhoneSpeech.phoneOnly)
+        assertNull(ReflectionHelpers.getField<android.app.Dialog?>(activity, "local"))
+    }
+
+    @Test fun firstUseOffersBothMethodsAndPairingOnOnePage() {
+        open()
+        assertEquals("Inference", text(R.id.title))
+        assertTrue(activity.findViewById<RadioButton>(R.id.automatic).isChecked)
+        assertEquals("Search", text(R.id.add))
+        assertEquals("Download (38 MB)", text(R.id.action))
+        assertTrue(isShown(R.id.return_home))
         back()
         assertTrue(activity.isFinishing)
     }
 
-    @Test fun homeWithoutAComputerTellsHowToPairOne() {
+    @Test fun homeWithoutAComputerHasAWayBack() {
         open()
-        tap(activity.findViewById(R.id.main))
-        assertEquals("Pair a computer", text(R.id.title))
-        assertEquals("On your computer, open Settings\u00A0→\u00A0Phone", text(R.id.state))
-        assertEquals("Search", text(R.id.main))
-        tap(activity.findViewById(R.id.keyboard_setup))
-        assertEquals("the way back", "Set up Only Whispers", text(R.id.title))
+        tap(activity.findViewById(R.id.return_home))
+        assertTrue(isShown(R.id.library))
+        assertFalse(isShown(R.id.record))
+        tap(activity.findViewById(R.id.computer))
+        assertTrue(isShown(R.id.setup))
     }
 
-    @Test fun setupOfAPairedPhoneEndsInHome() {
+    @Test fun phoneChoiceSurvivesReopeningAndLeavesTheLibraryAlone() {
         pair("Studio")
+        pair("Desk")
+        val before = pairing.laptops()
         open("COMPUTERS")
-        tap(activity.findViewById(R.id.keyboard_setup))
-        assertEquals("Setup", text(R.id.title))
-        assertEquals(2, rows.childCount)
-        assertEquals("Computer\nStudio", row(0))
-        assertFalse("one button to Home is enough", isShown(R.id.return_home))
-        tap(activity.findViewById(R.id.main))
+        tap(activity.findViewById(R.id.phone_only))
+        assertTrue(PhoneSpeech.phoneOnly)
+        assertTrue(model.findViewById<TextView>(R.id.name).text.contains("Download to record"))
+        assertEquals(before, pairing.laptops())
+        controller.pause().stop().destroy()
+        ReflectionHelpers.setField(PhoneSpeech, "folder", null)
+        open("COMPUTERS")
+        assertTrue(activity.findViewById<RadioButton>(R.id.phone_only).isChecked)
+        tap(activity.findViewById(R.id.automatic))
+        assertFalse(PhoneSpeech.phoneOnly)
+        assertEquals(before, pairing.laptops())
+        tap(activity.findViewById(R.id.return_home))
         assertFalse(isShown(R.id.setup))
         assertTrue(isShown(R.id.library))
     }
@@ -190,16 +238,16 @@ class SetupScreenTest {
             Triple(PhoneSpeech.Step.NONE, "\nOptional · EN, IT, PT", "Download (38 MB)"),
             Triple(PhoneSpeech.Step.DOWNLOADING, "\nDownloading · 42%", null),
             Triple(PhoneSpeech.Step.TESTING, "\nTesting speed…", null),
-            Triple(PhoneSpeech.Step.READY, "", "Remove (43 MB)"),
+            Triple(PhoneSpeech.Step.READY, "\nReady · EN, IT, PT", "Remove (43 MB)"),
             Triple(PhoneSpeech.Step.TOO_SLOW, "\nThis phone is too slow", "Try again"),
             Triple(PhoneSpeech.Step.STOPPED, "\nDownload stopped", "Try again"),
             Triple(PhoneSpeech.Step.FULL, "\nCouldn’t save. Check phone storage", "Try again"),
         )) {
             PhoneSpeech.state.value = PhoneSpeech.State(step, 42)
             clock.idle()
-            assertEquals("Speech on this phone$line", row(1))
-            assertEquals(action, button(1).takeIf { it.isShown }?.text)
-            assertEquals(step == PhoneSpeech.Step.DOWNLOADING, rows.getChildAt(1).findViewById<View>(R.id.progress).isShown)
+            assertEquals("Speech on this phone$line", model.findViewById<TextView>(R.id.name).text.toString())
+            assertEquals(action, model.findViewById<TextView>(R.id.action).takeIf { it.isShown }?.text)
+            assertEquals(step == PhoneSpeech.Step.DOWNLOADING, model.findViewById<View>(R.id.progress).isShown)
         }
     }
 
@@ -211,16 +259,15 @@ class SetupScreenTest {
 
     @Test fun pairingFromSetupStaysThere() {
         open()
-        tap(button(0))
+        tap(activity.findViewById(R.id.add))
         val search = shadowOf(activity).nextStartedActivityForResult
         pair("Studio")
         shadowOf(activity).receiveResult(search.intent, Activity.RESULT_OK, Intent())
         controller.pause().resume()
         clock.idle()
-        assertEquals("Setup", text(R.id.title))
-        assertEquals("Computer\nStudio", row(0))
-        tap(button(0))
-        assertEquals("Edit opens the list", "Choose a computer", text(R.id.title))
+        assertEquals("Inference", text(R.id.title))
+        assertEquals(listOf("Studio"), names())
+        assertTrue(model.isShown)
     }
 
     @Test fun maranzaOpensTheListAndGetsTheUserBack() {
@@ -228,19 +275,15 @@ class SetupScreenTest {
             Intent("com.raythurnvoid.onlywhispers.COMPUTERS").setPackage(app.packageName), PackageManager.MATCH_DEFAULT_ONLY))
         listOf("Attic", "Studio", "Office").forEach(::pair)
         open("COMPUTERS")
-        assertEquals("Choose a computer", text(R.id.title))
+        assertEquals("Inference", text(R.id.title))
         assertEquals("the current computer is first until the user moves one", "Attic", names().first())
-        tap(activity.findViewById(R.id.keyboard_setup))
-        assertEquals("Setup", text(R.id.title))
-        back()
-        assertEquals("Choose a computer", text(R.id.title))
 
         // Android can end the page while the user looks at another app.
         val saved = Bundle()
         controller.saveInstanceState(saved)
         open(saved = saved)
         assertTrue("the list is open again", isShown(R.id.title))
-        assertEquals("Choose a computer", text(R.id.title))
+        assertEquals("Inference", text(R.id.title))
         back()
         assertTrue(activity.isFinishing)
     }
@@ -263,7 +306,7 @@ class SetupScreenTest {
         assertFalse(isShown(R.id.setup))
         ask(AlertDialog.BUTTON_POSITIVE)
         assertTrue(isShown(R.id.setup))
-        assertEquals("Choose a computer", text(R.id.title))
+        assertEquals("Inference", text(R.id.title))
         back()
         assertTrue(activity.isFinishing)
     }
@@ -287,6 +330,10 @@ class SetupScreenTest {
         ShadowChoreographer.setPaused(true)
         ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
         open("COMPUTERS")
+        frames(3)
+        val panel = activity.findViewById<ComputerList>(R.id.computer_list)
+        activity.findViewById<View>(R.id.inference_page).scrollTo(0, panel.top)
+        assertTrue("the panel fits the screen", panel.height < activity.window.decorView.height / 2)
         assertEquals("the current computer is first until the user moves one", names.first(), names().first())
         return names()
     }
@@ -315,6 +362,8 @@ class SetupScreenTest {
 
     /** Holds the handle of a row and moves it by [rowsDown] rows. The finger stays down. */
     private fun drag(index: Int, rowsDown: Float): Pair<Float, Float> {
+        val panel = activity.findViewById<ComputerList>(R.id.computer_list)
+        panel.scrollTo(0, maxOf(0, rows.getChildAt(index).bottom - panel.height))
         val from = handle(index)
         val to = from.first to from.second + rowsDown * rows.getChildAt(index).height
         touch(MotionEvent.ACTION_DOWN, from)
@@ -328,6 +377,7 @@ class SetupScreenTest {
         val (first, second, third) = openThree()
         val end = drag(0, 1.2f)
         val height = rows.getChildAt(0).height.toFloat()
+        assertEquals("no scroll away from the edge", 0, activity.findViewById<View>(R.id.computer_list).scrollY)
         assertEquals("the row follows the finger", height * 1.2f, rows.getChildAt(0).translationY, 1f)
         assertEquals("the next row makes room", -height, rows.getChildAt(1).translationY, 0f)
         assertEquals("the last row stays", 0f, rows.getChildAt(2).translationY, 0f)
@@ -350,9 +400,13 @@ class SetupScreenTest {
         val before = openThree()
         val start = handle(1)
         val far = drag(1, 1f)
-        touch(MotionEvent.ACTION_MOVE, start)
-        touch(MotionEvent.ACTION_UP, start)
-        assertNotEquals(start, far)
+        // The finger crossed the edge. Return to the original slot, which moved with the list.
+        val scroll = activity.findViewById<ComputerList>(R.id.computer_list).scrollY
+        val slot = start.first to start.second - scroll
+        touch(MotionEvent.ACTION_MOVE, slot)
+        assertEquals("back under the finger", 0f, rows.getChildAt(1).translationY, 1f)
+        touch(MotionEvent.ACTION_UP, slot)
+        assertNotEquals(slot, far)
         assertEquals(before, names())
         assertEquals("back in its place", 0f, rows.getChildAt(1).translationY, 0f)
         assertTrue(pairing.laptops().all { it.voiceRank == null })
@@ -449,15 +503,15 @@ class SetupScreenTest {
 
     @Test fun aDragScrollsALongList() {
         val first = openList(*Array(12) { "Computer $it" }).first()
-        val page = activity.findViewById<ScrollView>(R.id.setup)
+        val page = activity.findViewById<ComputerList>(R.id.computer_list)
         val start = handle(0)
         assertTrue("some rows are not on the screen", handle(11).second > page.height)
-        val edge = start.first to page.height - 5f
+        val edge = start.first to IntArray(2).also(page::getLocationOnScreen)[1] + page.height - 5f
         touch(MotionEvent.ACTION_DOWN, start)
         touch(MotionEvent.ACTION_MOVE, edge)
         // The finger does not move any more.
         frames(400)
-        assertTrue(page.scrollY > 0)
+        assertEquals("held at the edge until the last row", rows.height - page.height, page.scrollY)
         touch(MotionEvent.ACTION_UP, edge)
         assertEquals(first, names().last())
         assertEquals(names(), order)
@@ -495,7 +549,7 @@ class SetupScreenTest {
         seconds(60)
         assertEquals("the order and the choices stay", before, pairing.laptops())
         assertEquals("a test sends no sound", 0, NoConnection.count)
-        assertFalse(isShown(R.id.main) || isShown(R.id.result))
+        assertFalse(isShown(R.id.result))
     }
 
     @Test fun aComputerThatFailsIsTestedUntilItAnswers() {
@@ -557,12 +611,6 @@ class SetupScreenTest {
         tested.clear()
         seconds(60)
         assertEquals("no new test", emptyList<String>(), tested)
-    }
-
-    @Test fun theTestsStopOnTheSetupPage() {
-        assertStops { tap(activity.findViewById(R.id.keyboard_setup)) }
-        back()
-        assertEquals("the list tests again", setOf("Studio", "Off"), tested.toSet())
     }
 
     @Test fun theTestsStopInHome() = assertStops { tap(rows.getChildAt(0).findViewById(R.id.name)) }
@@ -677,14 +725,14 @@ class SetupScreenTest {
 
     @Test fun theFirstComputerFromMaranzaStaysOnTheList() {
         open("COMPUTERS")
-        assertEquals("Pair a computer", text(R.id.title))
-        tap(activity.findViewById(R.id.main))
+        assertEquals("Inference", text(R.id.title))
+        tap(activity.findViewById(R.id.add))
         val search = shadowOf(activity).nextStartedActivityForResult
         pair("Studio")
         shadowOf(activity).receiveResult(search.intent, Activity.RESULT_OK, Intent())
         controller.pause().resume()
         clock.idle()
-        assertEquals("Choose a computer", text(R.id.title))
+        assertEquals("Inference", text(R.id.title))
         assertEquals(listOf("Studio"), names())
         back()
         assertTrue(activity.isFinishing)
@@ -699,6 +747,6 @@ class SetupScreenTest {
         menu(0, "Remove")
         ShadowAlertDialog.getLatestAlertDialog().getButton(AlertDialog.BUTTON_POSITIVE).performClick()
         clock.idle()
-        assertEquals("Set up Only Whispers", text(R.id.title))
+        assertEquals("Inference", text(R.id.title))
     }
 }

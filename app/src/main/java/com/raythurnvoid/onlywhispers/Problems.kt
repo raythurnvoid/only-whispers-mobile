@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 
+internal class ModelUnavailableException : Exception()
+
 /** What the user reads when a connection or a dictation does not work. It says what to do next. The first line is the title. */
 fun Context.problemText(error: Exception): String = when (error) {
     is MicrophoneException -> getString(R.string.microphone_failed)
@@ -20,6 +22,7 @@ fun Context.problemText(error: Exception): String = when (error) {
         if (error.connectionLost && error.laptopHasSound) R.string.lost_text_is_there else R.string.lost_look_for_text,
         error.laptop,
     )
+    is ModelUnavailableException -> getString(R.string.model_unavailable)
     is PhoneSpeechException -> getString(R.string.failed)
     is LaptopException -> when (error.code) {
         "no_speech" -> getString(R.string.no_speech)
@@ -31,7 +34,7 @@ fun Context.problemText(error: Exception): String = when (error) {
 
 /** False when the user must do something else first, or when the text is there already. */
 fun Context.canSayAgain(error: Exception): Boolean = when (error) {
-    is UnknownPhoneException -> false
+    is UnknownPhoneException, is ModelUnavailableException -> false
     // These need no computer, so no network either.
     is MicrophoneException, is PhoneSpeechException -> true
     is NoTextException -> !error.connectionLost || !error.laptopHasSound

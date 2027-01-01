@@ -32,7 +32,7 @@ import kotlin.math.sqrt
 /** The speech model on the phone did not work. */
 class PhoneSpeechException(cause: Throwable) : Exception(cause)
 
-/** The speech model on this phone: an optional download. It writes text when no computer can. */
+/** The speech model on this phone: an optional download for local dictation. */
 internal object PhoneSpeech {
     enum class Step { NONE, DOWNLOADING, TESTING, READY, TOO_SLOW, STOPPED, FULL }
     data class State(val step: Step, val percent: Int = 0)
@@ -63,6 +63,10 @@ internal object PhoneSpeech {
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "phone speech") }.asCoroutineDispatcher()
     private var folder: File? = null
     private lateinit var saved: SharedPreferences
+    var phoneOnly: Boolean
+        get() = saved.getBoolean("phoneOnly", false)
+        set(value) { saved.edit().putBoolean("phoneOnly", value).apply() }
+
     private var install: Job? = null
     private val installing = Mutex()
     private var freeing: Job? = null

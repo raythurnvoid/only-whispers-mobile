@@ -39,8 +39,7 @@ class PairingScreenTest {
 
     @Test fun scannerTimesOutAfterTwoMinutesAndReturnsToPairing() {
         val host = shadowOf(activity)
-        val rows = activity.findViewById<LinearLayout>(R.id.list)
-        val search = rows.getChildAt(0).findViewById<TextView>(R.id.action)
+        val search = activity.findViewById<TextView>(R.id.add)
         search.performClick()
         host.receiveResult(host.nextStartedActivityForResult.intent, NearActivity.SCAN, null)
         val scan = host.nextStartedActivityForResult.intent
@@ -58,7 +57,7 @@ class PairingScreenTest {
         assertTrue(result.resultIntent.getBooleanExtra(Intents.Scan.TIMEOUT, false))
         host.receiveResult(scan, result.resultCode, result.resultIntent)
         scanner.destroy()
-        val again = rows.getChildAt(0).findViewById<TextView>(R.id.action)
+        val again = activity.findViewById<TextView>(R.id.add)
         assertTrue(again.isShown && again.isEnabled)
         assertEquals("Search", again.text)
         assertFalse(activity.findViewById<View>(R.id.result).isShown)
@@ -89,8 +88,6 @@ class PairingScreenTest {
 
     @Test fun aNewStatusDoesNotMoveTheButtons() {
         val page = activity.findViewById<ViewGroup>(R.id.setup)
-        page.findViewById<View>(R.id.one).visibility = View.GONE
-        page.findViewById<View>(R.id.main).visibility = View.GONE
         page.findViewById<View>(R.id.add).visibility = View.VISIBLE
         val list = page.findViewById<LinearLayout>(R.id.list)
         val address = EndpointAddr(SecretKey.generate().public(), null, listOf("192.0.2.5:42158"))

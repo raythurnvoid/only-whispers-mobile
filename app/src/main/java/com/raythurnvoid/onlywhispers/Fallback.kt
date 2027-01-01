@@ -55,17 +55,19 @@ internal class TakeSound {
 }
 
 /**
- * One order for both keyboards: first the computer, then this phone. Null when neither can record, empty text for silence.
+ * In Automatic mode both keyboards try the computer, then this phone. Null when neither can record, empty text for silence.
  * [computer] gives null when no computer answers before the recording. [recordHere] opens the microphone for this phone.
  * [onLocal] runs when this phone takes over, also from a computer that failed.
  */
 internal suspend fun textFor(
     take: TakeSound,
+    phoneOnly: Boolean,
     computer: suspend () -> String?,
     recordHere: suspend () -> Unit,
     onLocal: () -> Unit = {},
 ): String? = try {
     val wasReady = PhoneSpeech.hold()
+    if (phoneOnly && !wasReady) throw ModelUnavailableException()
     // Also when the user removes the model during the take.
     fun isReady() = wasReady || PhoneSpeech.isReady
     supervisorScope {
@@ -74,7 +76,7 @@ internal suspend fun textFor(
         // A failed computer must not end the recording. Closing its connection must not hold up the phone.
         val call = launch {
             try {
-                answer.complete(computer())
+                answer.complete(if (phoneOnly) null else computer())
             } catch (error: Exception) {
                 answer.completeExceptionally(error)
             }

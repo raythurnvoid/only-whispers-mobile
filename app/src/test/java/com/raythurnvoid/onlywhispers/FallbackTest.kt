@@ -128,6 +128,7 @@ class FallbackTest(entry: String) {
 
     @After fun close() {
         engine.gate?.countDown()
+        PhoneSpeech.phoneOnly = false
         PhoneSpeech.state.value = PhoneSpeech.State(PhoneSpeech.Step.NONE)
         if (isKeyboard) keyboard.onDestroy() else service.onDestroy()
         clock.idle()
@@ -227,6 +228,66 @@ class FallbackTest(entry: String) {
         assertEquals("the phone hears all sound in order", listOf(heard(*values)), engine.heard.toList())
         assertEquals("one recording", 1, recordings())
         assertTrue(problems.isEmpty())
+    }
+
+    @Test fun phoneOnlySkipsAnOnlineComputer() {
+        PhoneSpeech.phoneOnly = true
+        connected { "From the computer" }
+        start()
+        waitFor("listening") { isListening() }
+        assertEquals("selected method", "This phone", place())
+        say(1, 2)
+        stop()
+        phoneWrites(1, 2)
+        assertTrue("no computer call", discards.isEmpty())
+        PhoneSpeech.phoneOnly = false
+        texts.clear()
+        listens.clear()
+        start()
+        waitFor("automatic uses the computer") { isListening() }
+        assertTrue(place().contains("Studio"))
+        say(3)
+        stop()
+        waitFor("computer result") { texts.isNotEmpty() }
+        assertEquals(listOf("From the computer"), texts)
+    }
+
+    @Test fun missingSelectedModelNeverRequestsSoundOrGoogle() {
+        PhoneSpeech.phoneOnly = true
+        noPhoneModel()
+        connected { "From the computer" }
+        start()
+        assertTrue("no computer call", discards.isEmpty())
+        assertEquals(0, recordings())
+        assertTrue(PhoneSpeech.phoneOnly)
+        if (isKeyboard) assertTrue(status.contains("Phone model unavailable"))
+        else {
+            assertEquals("one terminal answer", listOf(""), texts)
+            assertTrue("no Google fallback", problems.isEmpty())
+            assertFalse(VoiceService.hasJustSearched())
+        }
+    }
+
+    @Test fun aBrokenPipeBeforeListeningDoesNotStartGoogle() {
+        if (isKeyboard) return
+        PhoneSpeech.phoneOnly = true
+        val fail: () -> Pair<InputStream, ParcelFileDescriptor> = { throw IOException() }
+        ReflectionHelpers.setField(service, "openPipe", fail)
+        start()
+        assertEquals(0, recordings())
+        assertEquals(listOf(""), texts)
+        assertTrue(problems.isEmpty())
+    }
+
+    @Test fun localCancelNeverDeliversAText() {
+        PhoneSpeech.phoneOnly = true
+        connected { "From the computer" }
+        start()
+        say(1)
+        cancel()
+        if (!isKeyboard) pipe.close()
+        settle()
+        assertTrue(texts.isEmpty() && problems.isEmpty() && discards.isEmpty())
     }
 
     // Row 1
@@ -417,6 +478,7 @@ class FallbackTest(entry: String) {
     // Row 5
 
     private fun silence() {
+        assertEquals("silence is after onListen", 1, recordings())
         waitFor("silence ends the take") {
             problem() != null || texts.isNotEmpty() || isKeyboard && ReflectionHelpers.getField<Boolean>(keyboard, "leaving")
         }
@@ -488,9 +550,10 @@ class FallbackTest(entry: String) {
         assertTrue(texts.isEmpty())
     }
 
-    @Test fun aBrokenModelIsNotReady() {
+    @Test fun aBrokenSelectedModelIsNotReady() {
+        PhoneSpeech.phoneOnly = true
         engine.loadError = IOException()
-        computer = { null }
+        connected { "From the computer" }
         start()
         waitFor("listening") { isListening() }
         say(1)

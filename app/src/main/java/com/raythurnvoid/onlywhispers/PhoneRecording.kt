@@ -18,7 +18,7 @@ import java.util.Locale
 internal class PhoneRecording(
     private val activity: Activity,
     private val pairing: Pairing,
-    private val chosen: PairedLaptop,
+    private val chosen: PairedLaptop?,
     private val view: View,
 ) {
     val id = operationId()
@@ -47,7 +47,7 @@ internal class PhoneRecording(
             recorder.stop()
         }
         sending = async {
-            val laptop = Laptop.connect(activity, pairing.phoneKey(), listOf(chosen.current(pairing.laptops())))
+            val laptop = chosen?.let { Laptop.connect(activity, pairing.phoneKey(), listOf(it.current(pairing.laptops()))) }
             try {
                 status.setText(R.string.recording)
                 stop.isEnabled = true
@@ -59,28 +59,38 @@ internal class PhoneRecording(
                         delay(250)
                     }
                 }
-                val sound = recorder.start(this)
-                val result = laptop.sendSound({ sound }, take = id) {
+                fun writing() {
                     stopped = true
                     timer.cancel()
                     wave.isWriting = true
                     status.setText(R.string.writing_transcript)
                     stop.show(false)
                 }
-                result
+                if (laptop != null) {
+                    val sound = recorder.start(this)
+                    laptop.sendSound({ sound }, take = id, onStop = ::writing)
+                } else {
+                    val take = TakeSound()
+                    val text = textFor(take, phoneOnly = true, computer = { null }, recordHere = {
+                        recorder.start(this, take)
+                        take.ended.await()
+                        writing()
+                    })
+                    JSONObject().put("text", text)
+                }
             } finally {
                 closing = true
                 cancel.isEnabled = false
                 stop.isEnabled = false
                 recorder.stop()
-                laptop.close(cancelled = cancelled || !stopped)
+                laptop?.close(cancelled = cancelled || !stopped)
             }
         }
         try {
             sending.await()
         } catch (error: CancellationException) {
             if (!isActive) throw error
-            if (stopped) Toast.makeText(activity, if (cancelled) R.string.cancel_sent else R.string.uncertain, Toast.LENGTH_LONG).show()
+            if (chosen != null && stopped) Toast.makeText(activity, if (cancelled) R.string.cancel_sent else R.string.uncertain, Toast.LENGTH_LONG).show()
             null
         }
     }

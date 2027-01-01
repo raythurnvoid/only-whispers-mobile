@@ -10,6 +10,7 @@ import android.os.ParcelFileDescriptor
 import android.os.RemoteException
 import android.os.SystemClock
 import android.text.InputType
+import android.widget.Toast
 import com.raythurnvoid.onlywhispers.voice.IVoiceInput
 import com.raythurnvoid.onlywhispers.voice.IVoiceInputCallback
 import kotlinx.coroutines.CancellationException
@@ -41,7 +42,8 @@ class VoiceService : Service() {
         ParcelFileDescriptor.AutoCloseInputStream(read) to write
     }
 
-    private class Take(val callback: IVoiceInputCallback) {
+    private class Take(val callback: IVoiceInputCallback, val phoneOnly: Boolean) {
+        var asked = false
         var cancelled = false
     }
     private var take: Take? = null
@@ -74,7 +76,8 @@ class VoiceService : Service() {
 
         override fun start(callback: IVoiceInputCallback) {
             checkCaller()
-            scope.launch { begin(Take(callback)) }
+            val next = Take(callback, PhoneSpeech.phoneOnly)
+            scope.launch { begin(next) }
         }
 
         override fun cancel() {
@@ -130,6 +133,12 @@ class VoiceService : Service() {
                 } catch (error: RemoteException) {
                     throw error
                 } catch (error: Exception) {
+                    if (!isActive || take !== next) return@launch
+                    if (next.phoneOnly && !next.asked) {
+                        // An early onProblem would start Google. Older keyboards close on empty text.
+                        Toast.makeText(this@VoiceService, R.string.model_unavailable, Toast.LENGTH_LONG).show()
+                        return@launch next.callback.onText("")
+                    }
                     return@launch next.callback.onProblem(problemText(error), canSayAgain(error))
                 }
                 if (answer == null) next.callback.onNoComputer()
@@ -148,15 +157,16 @@ class VoiceService : Service() {
             val parts = receive(read, sound)
             // Android sends a copy. The pipe ends only when no open copy is left.
             write.use { take.callback.onListen(it, name) }
+            take.asked = true
             return parts
         }
         return try {
-            textFor(sound,
+            textFor(sound, take.phoneOnly,
                 computer = { connect(this, pairing, pairing.laptops(), { take.cancelled }) { listen(it.label) } },
                 recordHere = { listen(getString(R.string.this_phone)) })
         } finally {
             // Not after Cancel.
-            if (!sound.started && currentCoroutineContext().isActive) searchedAt = SystemClock.elapsedRealtime()
+            if (!take.phoneOnly && !sound.started && currentCoroutineContext().isActive) searchedAt = SystemClock.elapsedRealtime()
         }
     }
 

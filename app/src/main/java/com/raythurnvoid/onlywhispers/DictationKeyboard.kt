@@ -91,6 +91,7 @@ class DictationKeyboard : InputMethodService() {
     private var picker: ListPopupWindow? = null
     private var target: PairedLaptop? = null
     private var take = TakeSound()
+    private var phoneOnly = false
     private var google: GoogleSpeech? = null
     /** maranza-type opened this keyboard for Google speech. */
     private var fromMaranza = false
@@ -202,6 +203,7 @@ class DictationKeyboard : InputMethodService() {
         mark("work")
         target = null
         take = TakeSound()
+        phoneOnly = PhoneSpeech.phoneOnly
         google = null
         recorder = null
         show(Step.CHECKING)
@@ -304,13 +306,13 @@ class DictationKeyboard : InputMethodService() {
     private fun showComputer() {
         val target = target
         val current = laptops.find { it.keyboard }
-        val enabled = laptops.isNotEmpty() && step != Step.WRITING && step != Step.STARTING && waitingText == null
+        val enabled = !phoneOnly && laptops.isNotEmpty() && step != Step.WRITING && step != Step.STARTING && waitingText == null
         if (!enabled) closePicker()
         wave.visibility = if (step == Step.LISTENING || step == Step.WRITING) View.VISIBLE else View.INVISIBLE
         val isTaking = step in listOf(Step.STARTING, Step.LISTENING, Step.WRITING)
         val usingGoogle = google != null && isTaking
         // When a computer fails during a take, its name stays.
-        val usingPhone = take.isLocal && target == null && isTaking
+        val usingPhone = (take.isLocal && target == null && isTaking) || phoneOnly
         computer.visibility = if (usingGoogle || usingPhone || laptops.isNotEmpty()) View.VISIBLE else View.INVISIBLE
         computer.isEnabled = enabled
         computer.text = when {
@@ -455,7 +457,7 @@ class DictationKeyboard : InputMethodService() {
             val text = coroutineScope {
                 mark("route")
                 try {
-                    textFor(take, computer = {
+                    textFor(take, phoneOnly, computer = {
                         if (hasSearched) null else connect(this@DictationKeyboard, pairing, laptops, { cancelled }) { laptop ->
                             mark("visibleWait")
                             val hidden = !isInputViewShown
@@ -474,7 +476,7 @@ class DictationKeyboard : InputMethodService() {
                 } catch (error: Exception) {
                     ensureActive()
                     // Google can only hear a new take.
-                    if (take.started) throw error
+                    if (phoneOnly || take.started) throw error
                     null
                 } ?: googleSpeech()
             }

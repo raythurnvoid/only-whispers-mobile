@@ -38,6 +38,7 @@ internal class LibraryScreen(
         Library.connect(activity, pairing, candidates, connected = connected)
     },
     private val pairAgain: () -> Unit = choose,
+    private val recordHere: () -> Unit = {},
     private val askForMicrophone: () -> Unit,
 ) {
     private val root = activity.findViewById<View>(R.id.library)
@@ -92,7 +93,8 @@ internal class LibraryScreen(
             write("history.create", JSONObject(), "text", text)
         } }
         record.setOnClickListener {
-            if (Microphone.isAllowed(activity)) beginRecording()
+            if (PhoneSpeech.phoneOnly) recordHere()
+            else if (Microphone.isAllowed(activity)) beginRecording()
             else {
                 asking = true
                 askForMicrophone()
@@ -134,7 +136,16 @@ internal class LibraryScreen(
         })
     }
 
+    fun withoutComputer() {
+        leave()
+        rows.words = false
+        computer.setText(R.string.inference)
+        state(if (PhoneSpeech.phoneOnly) R.string.local_home else R.string.no_library)
+        root.findViewById<View>(R.id.tabs).show(false)
+    }
+
     private fun showComputer(target: PairedLaptop) {
+        root.findViewById<View>(R.id.tabs).show(true)
         chosen = target
         computer.text = name
         computer.contentDescription = activity.getString(R.string.computer_button, name)
@@ -254,6 +265,7 @@ internal class LibraryScreen(
                 leave()
                 pending = receipt
                 showComputer(target)
+                if (PhoneSpeech.phoneOnly) rows.words = false
                 state(when {
                     uncertain -> R.string.uncertain
                     code == "update" || code == "unsupported" -> R.string.update_computer
@@ -298,7 +310,8 @@ internal class LibraryScreen(
         }
         val hello = link?.hello
         val canRead = hello?.allowed(if (words) "words" else "home") == true
-        record.show(!words && hello?.allowed("record") == true)
+        record.setText(if (PhoneSpeech.phoneOnly) R.string.local_record else R.string.record)
+        record.show(!words && (PhoneSpeech.phoneOnly || hello?.allowed("record") == true))
         create.show(!words && hello?.allowed("create") == true && retention == "on")
         root.findViewById<View>(R.id.more).show(canRead)
         root.findViewById<View>(R.id.word_bar).show(words && canRead)
@@ -952,7 +965,7 @@ internal class LibraryScreen(
     fun recordPermission(allowed: Boolean) {
         if (!asking) return
         asking = false
-        if (allowed && link != null) beginRecording() else message(R.string.refused)
+        if (allowed && link != null && !PhoneSpeech.phoneOnly) beginRecording() else message(R.string.refused)
     }
 
     private fun discardRecording(take: PhoneRecording) {

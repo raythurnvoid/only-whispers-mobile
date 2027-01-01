@@ -300,6 +300,21 @@ class LibraryScreenTest {
         assertFalse(other.selected)
     }
 
+    @Test fun aLostDictionaryConnectionLeavesLocalRecordingAvailable() {
+        PhoneSpeech.phoneOnly = true
+        try {
+            open()
+            tap(R.id.words)
+            connectionError = NoAnswerException()
+            screen.open(PairedLaptop("Office", ""))
+            clock.idle()
+            assertEquals(activity.getString(R.string.offline), activity.findViewById<TextView>(R.id.notice).text)
+            assertEquals(View.VISIBLE, activity.findViewById<View>(R.id.record).visibility)
+        } finally {
+            PhoneSpeech.phoneOnly = false
+        }
+    }
+
     @Test fun fileAndManualOpenStayOnOneComputer() {
         val other = PairedLaptop("Office", "")
         val file = PickedFile("sample", android.net.Uri.EMPTY)

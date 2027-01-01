@@ -56,13 +56,15 @@ Never use n0's relays or n0's address service: use `presetMinimal`, and only the
 
 ## Which laptop, and how long
 
-Users dictate only with maranza-type (Maranza). The Only Whispers keyboard is still there, because Maranza opens it for Google speech. The app does not offer it in its setup any more.
+**Inference** combines first use, pairing, computer order and the optional model download. Home is at the top left. Android Back returns to Maranza when its Edit action opened the page.
+
+**Automatic** is the default for keyboard dictation. **This phone** saves a local-only choice for Maranza, the Only Whispers keyboard and new Home recordings. Read it once per take. Even if the model fails or is removed, never send that take to a computer or Google. Keep the computer selected for the library and the order for Automatic.
 
 An explicit choice in Home or the keyboard sets both and puts that computer first. Existing pairings start with that selection for both. The keyboard remembers a separate current computer in the encrypted list. When it stops answering, remember the first verified alternative. Do not switch on a pending check or a refusal. Do not move back when the former computer returns. An automatic change leaves Home, the list order and ongoing work alone. Adding a laptop keeps the current choice.
 
 In Maranza, a saved order overrides the keyboard choice for future dictations only. Try verified computers in that order. Keep the order when a computer goes offline. New computers go last. Home and the separate voice keyboard keep their own choices. The user drags the computers into order in the computer list. A screen reader has the actions **Move up** and **Move down** there. The action `com.raythurnvoid.onlywhispers.COMPUTERS` opens that list, since version 0.6.0. Only the signed keyboard can read display names and send back a new order by position. Reject an outdated list. No pairing details leave Only Whispers.
 
-**Keyboard.** Search before opening the microphone. A nearby answer is an address hint. Check the computers concurrently on one phone endpoint. Try a nearby hint separately, then give iroh the saved direct addresses and any eligible VPN address in one dial. The saved dial has 3 seconds, or 8 seconds with VPN or relay. A stale nearby hint can add a separate 3-second attempt.
+**Keyboard in Automatic mode.** Search before opening the microphone. A nearby answer is an address hint. Check the computers concurrently on one phone endpoint. Try a nearby hint separately, then give iroh the saved direct addresses and any eligible VPN address in one dial. The saved dial has 3 seconds, or 8 seconds with VPN or relay. A stale nearby hint can add a separate 3-second attempt.
 
 **Background checks.** Start the foreground service from the visible app with a paired computer, or when a keyboard is used. It needs neither the Only Whispers keyboard nor the microphone permission. No boot or automatic restart after Stop. Check on unlock and network or pairing changes. Check again 30 seconds after each answer. Limit a check to 12 seconds. Pause while locked, screen off or offline. Drop the old endpoint and answers when the network or paired routes change. The service never opens the microphone.
 
@@ -72,7 +74,7 @@ Each probe sends only `libraryInfo` on the dictation protocol. A v1 reply or an 
 
 The keyboard opens a native popup. List ready computers first, current first within that group. Checking, unavailable and disconnected entries are disabled. Opening it before recording cancels the take but leaves background checks running. Choosing or closing it checks again. During recording, changing the destination requires confirming discard and speaking again. Stop ends capture and closes the choice.
 
-**Speech model on the phone.** It is an optional download. When it is installed and passed its speed test, it comes after the computer and before Google, in both keyboards. The phone keeps the sound of a take in memory until its text is there. The computer still gets the sound live.
+**Speech model in Automatic mode.** It is an optional download. When it is installed and passed its speed test, it comes after the computer and before Google, in both keyboards. The phone keeps the sound of a take in memory until its text is there. The computer still gets the sound live.
 
 | What happens | What the phone does |
 |---|---|
@@ -81,11 +83,11 @@ The keyboard opens a native popup. List ready computers first, current first wit
 | No answer 10 seconds after Stop, plus one tenth of the length of the take | closes the connection without `cancelled` and writes the text itself. The computer can still finish its text and keep it in its history |
 | `no_speech` | ends dictation without writing or asking to retry |
 
-For silence, the voice service sends Maranza `onText("")`. This includes an empty phone result unless a recording or connection failed. Google speech runs in the Only Whispers keyboard. With no match or a speech timeout it returns to the previous keyboard without writing, unless it heard part of the text.
+After `onListen`, `onText("")` means silence, including an empty phone result unless a recording or connection failed. Before `onListen`, the same reply means This phone could not start. Show a message and offer Edit. Older keyboards close on empty text. The service also shows a message for them. Never use an early `onProblem` for this case because Maranza may start Google.
 
 Without the model, a computer that fails after the recording started ends the take with a message, see "Cancel and lost connections". The phone never sends a take again and never uses two texts for one take.
 
-If no paired receiver answers, or the computer refuses before the recording, and the model is not ready, the Only Whispers keyboard checks Google's speech service for the phone language. Maranza opens the Only Whispers keyboard for this. It then goes to Google without a second search, for 3 seconds after Maranza got its answer. Older versions of Maranza show the message instead. A supported Google on-device service owns its microphone. Regular Google speech may send audio online. Keep earlier grants and ask for consent before its first use without a grant. Cancel grants nothing. When Google ends with only a part of the text, the keyboard writes that part once and says so. After Maranza opened it, it goes back after 4 seconds. No speech or result from Google goes to a computer or Home.
+In Automatic mode, when neither a computer nor the model is ready before recording, Maranza and the Only Whispers keyboard can each check Google speech. Older versions of Maranza can open the Only Whispers keyboard, which skips the second search for 3 seconds. A supported Google on-device service owns its microphone. Regular Google speech may send audio online. Keep earlier grants and ask for consent before its first use without a grant. Cancel grants nothing. When Google ends with only a part of the text, the keyboard writes that part once and says so. After Maranza opened it, it goes back after 4 seconds. No speech or result from Google goes to a computer or Home.
 
 **Home and single-computer operations.** These use separate route attempts.
 
@@ -381,7 +383,7 @@ The relay lets in only the IDs in its setting `DEVICES` (IDs with commas). An ID
 
 ## Home and Dictionary
 
-Only a fresh Home may try another computer before opening a library stream. An explicit tap on a computer opens just that computer. Bind all later work, including Record, imports, retries and receipts, to the actual connection. Clear the view before changing libraries.
+Only a fresh Home may try another computer before opening a library stream. An explicit tap on a computer opens just that computer. Bind all later work, including computer recordings, imports, retries and receipts, to the actual connection. Clear the view before changing libraries.
 
 Use `only-whispers/library/1` after pairing. Each connection has one two-way stream. First send `hello`. While a page is visible, use one control connection. A second connection for audio or upload must send the same session token in its hello. There is one outstanding request per stream. Close both on switching, loss of access or leaving the app. Never store text, drafts, words, sound or operation tokens on the phone. Only words that the user adds in maranza-type wait there, encrypted, until each paired computer has them. They are the one write that is sent again after a lost answer, because `words.add` skips words that the computer has.
 
@@ -419,6 +421,8 @@ For a long field send `text.begin(action,field,byteLength,base)`. Base holds the
 Use `operation.status(operation,action)` to check work and `operation.cancel(operation,action)` to stop pending work. Check status after loss while the same pairing remains authorized. Do not retry a write. A completed change cannot be recalled. Receipts expire after ten minutes.
 
 ### Recording
+
+With **This phone** selected, Home can record without a computer. Keep the result in memory for Copy. No library request, history entry or automatic paste. The protocol below applies only to computer recordings.
 
 Only after hello, send `origin:"app"` and id in the usual dictation header. Stop ends the sound. Back and Discard ask before abandoning a take, even after Stop while sound or text is still in transit. Cancel lets it finish. The app always shows the ten-minute limit. Return the same id, stored and, on failure to save, saveReason. No pending handle. Leave the recording hidden on both sides until the final close decision. Unknown is never a normal close. Cancel hides the row even if a sound file is busy. After publication `history.fromTake(id)` returns the exact visible row and revision for ten minutes with Home access. Never guess from the newest row. Show final text in memory even when saving is off. Never paste from the app.
 

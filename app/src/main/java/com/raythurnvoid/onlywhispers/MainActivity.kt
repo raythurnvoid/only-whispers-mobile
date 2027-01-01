@@ -8,6 +8,7 @@ import android.app.Dialog
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
 import android.text.SpannableStringBuilder
@@ -20,13 +21,13 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Button
 import android.widget.EditText
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.ProgressBar
 import android.widget.RadioButton
-import android.widget.ScrollView
+import android.widget.RadioGroup
 import android.widget.TextView
+import android.widget.Toast
 import androidx.core.view.ViewCompat
 import com.google.zxing.client.android.Intents
 import com.journeyapps.barcodescanner.ScanIntentResult
@@ -43,7 +44,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
-/** Home, the computer list and the setup page. */
+/** Home and Inference. */
 class MainActivity : Activity() {
     private val scope = MainScope()
     private lateinit var pairing: Pairing
@@ -54,10 +55,10 @@ class MainActivity : Activity() {
     private var pickerComputer: PairedLaptop? = null
     private var picked: PickedFile? = null
     private var setup = false
-    private var keyboardSetup = false
     private var pairingFromKeyboard = false
     private var listFromKeyboard = false
-    private var phoneRow: View? = null
+    private var local: Dialog? = null
+    private var askingLocal = false
     /** The row under the finger. The list does not change until the finger lifts. */
     private var dragged: View? = null
     private val checkRoute: suspend (Context, Pairing, PairedLaptop) -> Boolean = Laptop.Companion::checkRoute
@@ -65,8 +66,6 @@ class MainActivity : Activity() {
     private val tests = mutableMapOf<String, Job>()
     /** The text of the last test, by the ID of the computer. */
     private val states = mutableMapOf<String, Int>()
-
-    private class Step(val name: Int, val why: Int, val picture: Int, val button: Int, val isDone: Boolean, val start: () -> Unit)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -76,29 +75,33 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
         pairing = Pairing(this)
         PhoneSpeech.open(this)
-        home = LibraryScreen(this, pairing, ::chooseComputer, ::pickFile, pairAgain = ::findLaptop) {
+        home = LibraryScreen(this, pairing, ::chooseComputer, ::pickFile, pairAgain = ::findLaptop, recordHere = ::recordHere) {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), RECORD)
         }
         findViewById<View>(R.id.return_home).setOnClickListener { openHome() }
-        findViewById<View>(R.id.keyboard_setup).setOnClickListener {
-            keyboardSetup = true
-            showResult("")
+        findViewById<RadioButton>(R.id.automatic).text = twoLines(getString(R.string.automatic), getString(R.string.automatic_hint))
+        val row = findViewById<View>(R.id.phone_model)
+        findViewById<RadioGroup>(R.id.method).run {
+            check(if (PhoneSpeech.phoneOnly) R.id.phone_only else R.id.automatic)
+            setOnCheckedChangeListener { _, id ->
+                PhoneSpeech.phoneOnly = id == R.id.phone_only
+                showPhone(row)
+            }
         }
         scope.launch {
-            PhoneSpeech.state.collect { phoneRow?.let(::showPhone) }
+            PhoneSpeech.state.collect { showPhone(row) }
         }
         if (Build.VERSION.SDK_INT >= 33) {
             onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT) {
                 goBack()
             }
         }
-        findViewById<View>(R.id.add).setOnClickListener { findLaptop() }
+        setup = !PhoneSpeech.phoneOnly && (pairing.laptops().isEmpty() || !localNetworkAllowed())
         if (savedInstanceState == null) openPairing(intent)
         else {
             pairingFromKeyboard = savedInstanceState.getBoolean("pairingFromKeyboard")
             listFromKeyboard = savedInstanceState.getBoolean("listFromKeyboard")
             setup = savedInstanceState.getBoolean("setup")
-            keyboardSetup = savedInstanceState.getBoolean("keyboardSetup")
         }
     }
 
@@ -107,7 +110,6 @@ class MainActivity : Activity() {
         outState.putBoolean("pairingFromKeyboard", pairingFromKeyboard)
         outState.putBoolean("listFromKeyboard", listFromKeyboard)
         outState.putBoolean("setup", setup)
-        outState.putBoolean("keyboardSetup", keyboardSetup)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -123,7 +125,6 @@ class MainActivity : Activity() {
             pairingFromKeyboard -> findLaptop()
             request.action == "com.raythurnvoid.onlywhispers.COMPUTERS" -> home.discardThen {
                 listFromKeyboard = true
-                keyboardSetup = false
                 chooseComputer()
             }
             wasList -> openHome()
@@ -142,6 +143,7 @@ class MainActivity : Activity() {
     }
 
     private fun chooseComputer() {
+        local?.dismiss()
         home.leave()
         setup = true
         findViewById<View>(R.id.library).show(false)
@@ -158,15 +160,76 @@ class MainActivity : Activity() {
         showResult("")
         val laptops = pairing.laptops()
         val selected = source ?: laptops.find { it.selected }
-        if (selected == null && laptops.isEmpty()) keyboardSetup = true
-        if (selected == null || !localNetworkAllowed()) return chooseComputer()
         listFromKeyboard = false
         testAll(emptyList())
-        keyboardSetup = false
         findViewById<View>(R.id.setup).show(false)
         findViewById<View>(R.id.library).show(true)
+        if (selected == null || !localNetworkAllowed()) return home.withoutComputer()
         val others = if (manual || source != null) emptyList() else laptops.filterNot { it.selected }
         home.open(selected, file, others = others)
+    }
+
+    /** A local take is independent of the computer library, even when it disconnects. */
+    private fun recordHere() {
+        if (!PhoneSpeech.isReady) {
+            chooseComputer()
+            return showResult(getString(R.string.model_unavailable))
+        }
+        if (!Microphone.isAllowed(this)) {
+            askingLocal = true
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), LOCAL_RECORD)
+            return
+        }
+        val dialog = object : Dialog(this, R.style.App) {
+            override fun cancel() {
+                if (findViewById<View>(R.id.finish_take) == null) return super.cancel()
+                detail = AlertDialog.Builder(context)
+                    .setMessage(getString(R.string.discard_take, getString(R.string.this_phone)))
+                    .setNegativeButton(R.string.cancel, null)
+                    .setPositiveButton(R.string.discard) { _, _ -> dismiss() }
+                    .show()
+            }
+        }
+        local = dialog
+        dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        dialog.setContentView(R.layout.take)
+        dialog.setCanceledOnTouchOutside(false)
+        dialog.show()
+        val view = dialog.window!!.decorView
+        val take = PhoneRecording(this, pairing, null, view)
+        view.findViewById<View>(R.id.cancel_take).setOnClickListener { dialog.cancel() }
+        val job = scope.launch {
+            val text = try {
+                take.run()?.getString("text").orEmpty()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                dialog.dismiss()
+                if (!PhoneSpeech.isReady) chooseComputer()
+                Toast.makeText(this@MainActivity, problemText(error), Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            if (!dialog.isShowing) return@launch
+            detail?.dismiss()
+            dialog.setContentView(R.layout.transcript)
+            dialog.findViewById<Button>(R.id.back)!!.run {
+                setText(R.string.home)
+                setOnClickListener { dialog.dismiss() }
+            }
+            dialog.findViewById<TextView>(R.id.detail_note)!!.run {
+                setText(if (text.isEmpty()) R.string.local_empty else R.string.local_result)
+                show(true)
+            }
+            dialog.findViewById<View>(R.id.copy_text)!!.show(text.isNotEmpty())
+            dialog.findViewById<TranscriptView>(R.id.transcript)!!.showText(text)
+        }
+        dialog.setOnDismissListener {
+            job.cancel()
+            if (local === dialog) {
+                detail?.dismiss()
+                local = null
+            }
+        }
     }
 
     private fun pickFile(binding: String) {
@@ -192,18 +255,21 @@ class MainActivity : Activity() {
 
     private fun goBack() {
         when {
-            setup && keyboardSetup && (listFromKeyboard || pairing.laptops().isNotEmpty()) -> {
-                keyboardSetup = false
-                showResult("")
-            }
             setup && listFromKeyboard -> finish()
-            setup && localNetworkAllowed() && pairing.laptops().any { it.selected } -> openHome()
+            setup && (PhoneSpeech.phoneOnly || pairing.laptops().any { it.selected }) -> openHome()
             setup || !home.back() -> finish()
         }
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == LOCAL_RECORD) {
+            if (!askingLocal) return
+            askingLocal = false
+            if (!setup && PhoneSpeech.phoneOnly && Microphone.isAllowed(this)) recordHere()
+            else Toast.makeText(this, R.string.refused, Toast.LENGTH_LONG).show()
+            return
+        }
         if (requestCode == RECORD) {
             home.recordPermission(allowed(Manifest.permission.RECORD_AUDIO))
             return
@@ -226,6 +292,7 @@ class MainActivity : Activity() {
         dragged = null
         home.leave()
         scanning?.cancel()
+        if (local?.findViewById<View>(R.id.finish_take) != null) local?.dismiss()
         detail?.dismiss()
         showResult("")
         testAll(emptyList())
@@ -233,85 +300,54 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        local?.dismiss()
         home.leave()
         scope.cancel()
         super.onDestroy()
     }
 
-    /** What the big button does, in this order. */
-    private fun steps(): List<Step> {
-        return listOf(
-            Step(R.string.step_network, R.string.why_network, R.drawable.wifi, R.string.allow, localNetworkAllowed()) {
-                requestPermissions(arrayOf(Manifest.permission.ACCESS_LOCAL_NETWORK), 0)
-            },
-            Step(R.string.step_pair, R.string.why_pair, R.drawable.laptop, R.string.search, pairing.laptops().isNotEmpty()) { findLaptop() },
-        )
-    }
-
     private fun showPage() {
         if (!setup || dragged != null) return
         val laptops = pairing.laptops()
-        val chosen = laptops.find { it.selected }
-        val next = if (keyboardSetup) null else steps().firstOrNull { !it.isDone }
-        findViewById<TextView>(R.id.title).setText(when {
-            keyboardSetup -> if (laptops.isEmpty()) R.string.setup_title else R.string.keyboard_setup
-            laptops.isEmpty() -> R.string.pair_computer
-            else -> R.string.choose_computer
-        })
+        val allowed = localNetworkAllowed()
         val list = findViewById<LinearLayout>(R.id.list)
         list.removeAllViews()
-        findViewById<View>(R.id.one).show(next != null)
-        findViewById<View>(R.id.add).show(!keyboardSetup && laptops.isNotEmpty() && localNetworkAllowed())
-        findViewById<View>(R.id.keyboard_setup).show(!keyboardSetup)
-        findViewById<View>(R.id.return_home).show(!keyboardSetup && chosen != null && localNetworkAllowed())
-        findViewById<View>(R.id.main).show(keyboardSetup || next != null)
-        testAll(if (keyboardSetup || next != null) emptyList() else laptops)
-        when {
-            keyboardSetup -> {
-                list.addView(stepRow(list).also { showComputers(it, laptops) })
-                list.addView(stepRow(list).also(::showPhone))
+        findViewById<View>(R.id.computer_list).show(laptops.isNotEmpty())
+        findViewById<TextView>(R.id.state).setText(when {
+            !allowed -> R.string.step_network
+            laptops.isEmpty() -> R.string.why_pair
+            else -> R.string.library_hint
+        })
+        findViewById<Button>(R.id.add).run {
+            setText(when {
+                !allowed -> R.string.allow
+                laptops.isEmpty() -> R.string.search
+                else -> R.string.add
+            })
+            setOnClickListener {
+                if (allowed) findLaptop() else requestPermissions(arrayOf(Manifest.permission.ACCESS_LOCAL_NETWORK), 0)
             }
-            next != null -> showOne(next)
-            else -> showLaptops(list, laptops)
         }
-        if (next != null) return button(next.button, next.start)
-        // Home needs a computer. Without one, the next page tells how to pair it.
-        if (keyboardSetup) button(R.string.home) {
-            keyboardSetup = false
-            if (laptops.isEmpty()) showResult("") else openHome()
-        }
-    }
-
-    private fun button(text: Int, action: () -> Unit) = findViewById<Button>(R.id.main).run {
-        setText(text)
-        setOnClickListener { action() }
-    }
-
-    private fun showComputers(row: View, laptops: List<PairedLaptop>) {
-        val name = if (laptops.size > 1) R.string.computers else R.string.step_computer
-        val names = laptops.voiceOrder().joinToString { it.label }.ifEmpty { getString(R.string.why_computer) }
-        showStep(row, 1, name, names, laptops.isNotEmpty())
-        if (laptops.isEmpty()) return action(row, name, R.string.search) { findLaptop() }
-        action(row, name, R.string.edit_text) {
-            keyboardSetup = false
-            showResult("")
-        }
+        testAll(if (allowed) laptops else emptyList())
+        showLaptops(list, laptops)
     }
 
     private fun showPhone(row: View) {
-        phoneRow = row
         val (step, percent) = PhoneSpeech.state.value
         val name = R.string.step_phone
+        val hint = if (step == PhoneSpeech.Step.NONE) R.string.needs_model else R.string.local_hint
+        findViewById<RadioButton>(R.id.phone_only).text = twoLines(getString(R.string.this_phone), getString(hint))
         val state = when (step) {
-            PhoneSpeech.Step.NONE -> getString(R.string.phone_optional)
+            PhoneSpeech.Step.NONE -> getString(if (PhoneSpeech.phoneOnly) R.string.phone_required else R.string.phone_optional)
             PhoneSpeech.Step.DOWNLOADING -> getString(R.string.phone_downloading, percent)
             PhoneSpeech.Step.TESTING -> getString(R.string.phone_testing)
-            PhoneSpeech.Step.READY -> null
+            PhoneSpeech.Step.READY -> getString(R.string.model_ready)
             PhoneSpeech.Step.TOO_SLOW -> getString(R.string.phone_slow)
             PhoneSpeech.Step.STOPPED -> getString(R.string.phone_stopped)
             PhoneSpeech.Step.FULL -> getString(R.string.not_saved)
         }
-        showStep(row, 2, name, state, step == PhoneSpeech.Step.READY)
+        row.findViewById<TextView>(R.id.number).text = if (step == PhoneSpeech.Step.READY) "✓" else "↓"
+        row.findViewById<TextView>(R.id.name).text = twoLines(getString(name), state)
         // TalkBack reads each new state, but not each percent.
         row.findViewById<View>(R.id.name).accessibilityLiveRegion =
             if (step == PhoneSpeech.Step.DOWNLOADING) View.ACCESSIBILITY_LIVE_REGION_NONE else View.ACCESSIBILITY_LIVE_REGION_POLITE
@@ -335,36 +371,6 @@ class MainActivity : Activity() {
         setOnClickListener { start() }
     }
 
-    private fun showStep(row: View, number: Int, name: Int, why: String?, isDone: Boolean) {
-        row.findViewById<TextView>(R.id.number).run {
-            text = if (isDone) "✓" else "$number"
-            setTextColor(getColor(if (isDone) R.color.laurel else R.color.muted_ink))
-            backgroundTintList = getColorStateList(R.color.paper)
-        }
-        row.findViewById<TextView>(R.id.name).run {
-            text = if (why != null) twoLines(getString(name), why) else getString(name)
-            contentDescription = if (isDone) getString(R.string.done, text) else null
-        }
-    }
-
-    private fun stepRow(list: LinearLayout) = layoutInflater.inflate(R.layout.step, list, false)
-
-    private fun showOne(step: Step) {
-        findViewById<ImageView>(R.id.picture).run {
-            setImageResource(step.picture)
-            backgroundTintList = getColorStateList(R.color.tab_stone)
-        }
-        findViewById<TextView>(R.id.name).run {
-            show(step.name != R.string.step_pair)
-            setText(step.name)
-        }
-        findViewById<TextView>(R.id.state).run {
-            val state = getString(step.why)
-            // TalkBack reads it at each change, also when it is the same.
-            if (text.toString() != state) text = state
-        }
-    }
-
     @SuppressLint("AccessibilityFocus")
     private fun showLaptops(list: LinearLayout, laptops: List<PairedLaptop>) {
         val order = laptops.voiceOrder()
@@ -374,7 +380,8 @@ class MainActivity : Activity() {
             row.findViewById<RadioButton>(R.id.status_space).text =
                 twoLines(laptop.label, getString(R.string.over_tailscale), R.drawable.away)
             row.findViewById<RadioButton>(R.id.name).run {
-                val state = states[laptop.id]
+                isEnabled = localNetworkAllowed()
+                val state = if (isEnabled) states[laptop.id] else R.string.not_connected
                 text = twoLines(laptop.label, getString(state ?: R.string.looking), when (state) {
                     null -> 0
                     R.string.not_connected, R.string.pair_action -> R.drawable.away
@@ -412,7 +419,7 @@ class MainActivity : Activity() {
     /** The row follows the finger and the others make room. */
     @SuppressLint("ClickableViewAccessibility")
     private fun letDrag(row: View, list: LinearLayout, ids: List<String>, from: Int) {
-        val page = findViewById<ScrollView>(R.id.setup)
+        val page = findViewById<ComputerList>(R.id.computer_list)
         var to = from
         var start = 0f
         var finger = 0f
@@ -431,12 +438,17 @@ class MainActivity : Activity() {
                 else -> 0f
             })
         }
+        val visible = Rect()
         fun scroll() {
             if (dragged !== row) return
-            val top = IntArray(2).also(row::getLocationInWindow)[1] - IntArray(2).also(page::getLocationInWindow)[1]
-            val hidden = minOf(top, 0) + maxOf(top + row.height - page.height, 0)
-            val step = page.height / 100
-            page.scrollBy(0, hidden.coerceIn(-step, step))
+            // A tall row can cross the edge while the finger is still in the middle.
+            page.getGlobalVisibleRect(visible)
+            val edge = minOf(row.height / 4, visible.height() / 4)
+            val step = maxOf(row.height / 24, 1)
+            when {
+                finger < visible.top + edge -> page.scrollBy(0, -step)
+                finger > visible.bottom - edge -> page.scrollBy(0, step)
+            }
             follow()
             row.postOnAnimation(::scroll)
         }
@@ -545,7 +557,6 @@ class MainActivity : Activity() {
             .setMessage(getString(R.string.remove_laptop, laptop.label))
             .setPositiveButton(R.string.remove) { _, _ ->
                 val isRemoved = pairing.remove(laptop.id)
-                if (pairing.laptops().isEmpty() && !listFromKeyboard) keyboardSetup = true
                 showResult(if (isRemoved) "" else getString(R.string.choice_failed))
             }
             .setNegativeButton(R.string.cancel, null)
@@ -595,9 +606,7 @@ class MainActivity : Activity() {
                 data?.getStringExtra(NearActivity.TEXT)?.let { android.widget.Toast.makeText(this, it, android.widget.Toast.LENGTH_SHORT).show() }
                 return finish()
             }
-            if (resultCode == RESULT_OK && !keyboardSetup && !listFromKeyboard && pairing.laptops().size == 1) {
-                setup = false // onResume opens the first computer.
-            } else data?.getStringExtra(NearActivity.TEXT)?.let { showResult(it) }
+            data?.getStringExtra(NearActivity.TEXT)?.let { showResult(it) }
             if (resultCode == NearActivity.SCAN) scan()
         }
         if (requestCode != SCAN) return
@@ -622,11 +631,7 @@ class MainActivity : Activity() {
             forget(laptop.id)
             startChecks()
             if (pairingFromKeyboard) return finish()
-            if (!keyboardSetup && !listFromKeyboard && pairing.laptops().size == 1) {
-                openHome()
-            } else {
-                showResult(getString(R.string.paired, laptop.name))
-            }
+            showResult(getString(R.string.paired, laptop.name))
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
@@ -639,6 +644,7 @@ class MainActivity : Activity() {
         const val NEAR = 2
         const val RECORD = 3
         const val IMPORT = 4
+        const val LOCAL_RECORD = 5
         const val RETRY_MS = 5_000L
     }
 }
