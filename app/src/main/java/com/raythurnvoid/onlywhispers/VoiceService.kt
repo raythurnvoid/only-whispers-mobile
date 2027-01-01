@@ -135,7 +135,7 @@ class VoiceService : Service() {
                 } catch (error: Exception) {
                     if (!isActive || take !== next) return@launch
                     if (next.phoneOnly && !next.asked) {
-                        // An early onProblem would start Google. Older keyboards close on empty text.
+                        // An early onProblem would start Google. Requires a keyboard that ignores blank text.
                         Toast.makeText(this@VoiceService, R.string.model_unavailable, Toast.LENGTH_LONG).show()
                         return@launch next.callback.onText("")
                     }

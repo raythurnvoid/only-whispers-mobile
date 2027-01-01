@@ -176,6 +176,10 @@ class SetupScreenTest {
         assertTrue(isShown(R.id.action))
         assertTrue(PhoneSpeech.phoneOnly)
         assertNull(ReflectionHelpers.getField<android.app.Dialog?>(activity, "local"))
+        PhoneSpeech.state.value = PhoneSpeech.State(PhoneSpeech.Step.READY)
+        clock.idle()
+        assertTrue(model.findViewById<TextView>(R.id.name).text.contains("Ready"))
+        assertFalse("no old error above Ready", isShown(R.id.result))
     }
 
     @Test fun firstUseOffersBothMethodsAndPairingOnOnePage() {
@@ -323,6 +327,7 @@ class SetupScreenTest {
 
     private val order get() = pairing.laptops().voiceOrder().map { it.label }
     private var downAt = 0L
+    private var windowTop = 0f
 
     private fun openList(vararg names: String): List<String> {
         names.forEach(::pair)
@@ -353,8 +358,9 @@ class SetupScreenTest {
     private fun touch(action: Int, vararg fingers: Pair<Float, Float>) {
         if (action == MotionEvent.ACTION_DOWN) downAt = SystemClock.uptimeMillis()
         val ids = Array(fingers.size) { MotionEvent.PointerProperties().apply { id = it; toolType = MotionEvent.TOOL_TYPE_FINGER } }
-        val places = Array(fingers.size) { MotionEvent.PointerCoords().apply { x = fingers[it].first; y = fingers[it].second; pressure = 1f } }
+        val places = Array(fingers.size) { MotionEvent.PointerCoords().apply { x = fingers[it].first; y = fingers[it].second + windowTop; pressure = 1f } }
         val event = MotionEvent.obtain(downAt, SystemClock.uptimeMillis(), action, fingers.size, ids, places, 0, 0, 1f, 1f, 0, 0, 0, 0)
+        event.offsetLocation(0f, -windowTop)
         activity.dispatchTouchEvent(event)
         event.recycle()
         clock.idle()
@@ -373,7 +379,8 @@ class SetupScreenTest {
         return to
     }
 
-    @Test fun dragsAComputerDown() {
+    @Test fun dragsAComputerDownInTheLowerWindow() {
+        windowTop = 480f
         val (first, second, third) = openThree()
         val end = drag(0, 1.2f)
         val height = rows.getChildAt(0).height.toFloat()

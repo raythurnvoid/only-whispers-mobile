@@ -171,10 +171,7 @@ class MainActivity : Activity() {
 
     /** A local take is independent of the computer library, even when it disconnects. */
     private fun recordHere() {
-        if (!PhoneSpeech.isReady) {
-            chooseComputer()
-            return showResult(getString(R.string.model_unavailable))
-        }
+        if (!PhoneSpeech.isReady) return chooseComputer()
         if (!Microphone.isAllowed(this)) {
             askingLocal = true
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), LOCAL_RECORD)
@@ -214,6 +211,7 @@ class MainActivity : Activity() {
             dialog.setContentView(R.layout.transcript)
             dialog.findViewById<Button>(R.id.back)!!.run {
                 setText(R.string.home)
+                setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.back, 0, 0, 0)
                 setOnClickListener { dialog.dismiss() }
             }
             dialog.findViewById<TextView>(R.id.detail_note)!!.run {
@@ -439,6 +437,7 @@ class MainActivity : Activity() {
             })
         }
         val visible = Rect()
+        val location = IntArray(2)
         fun scroll() {
             if (dragged !== row) return
             // A tall row can cross the edge while the finger is still in the middle.
@@ -452,8 +451,10 @@ class MainActivity : Activity() {
             follow()
             row.postOnAnimation(::scroll)
         }
-        row.findViewById<View>(R.id.drag).setOnTouchListener { _, event ->
-            finger = event.rawY
+        row.findViewById<View>(R.id.drag).setOnTouchListener { handle, event ->
+            // Use the window coordinates of the visible panel, including in split screen.
+            handle.getLocationInWindow(location)
+            finger = location[1] + event.y
             if (event.actionMasked == MotionEvent.ACTION_DOWN) {
                 dragged = row
                 start = finger + page.scrollY
