@@ -6,4 +6,8 @@ Keep the usual checks. Always have independent judges review the whole change on
 
 ## Work on main
 
-Commit on `main` and push to `origin/main`. Do not create branches or pull requests. Push only work that passed its checks. A push is not a release: a release still needs its tag and the user's checks.
+Commit on `main` and push to `origin/main`. Do not create branches or pull requests. Push only work that passed its checks. A push is not a release: a release still needs its tag and a check on the phone.
+
+## Use the real phone
+
+Test and show the app on the user's connected phone, never on an emulator. Install each signed build that passed its checks on the phone at once, over the old one, so the user can try it. Never uninstall the app or clear its data: that deletes the pairing. Do not wait for the user to ask, and do not wait for an answer on a routine choice.
