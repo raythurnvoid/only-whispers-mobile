@@ -111,14 +111,13 @@ internal class GoogleSpeech(private val context: Context) {
 
                     override fun onError(error: Int) {
                         // Google can hear words and still end without a text.
-                        if (error == SpeechRecognizer.ERROR_NO_MATCH && heard.isNotEmpty()) {
-                            if (!result.isCompleted) isPart = true
+                        if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
+                            if (!result.isCompleted) isPart = heard.isNotEmpty()
                             result.complete(heard)
                             return
                         }
                         val message = when (error) {
                             SpeechRecognizer.ERROR_AUDIO, SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> R.string.microphone_failed
-                            SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> R.string.google_no_words
                             SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED, SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> R.string.google_language
                             else -> R.string.google_failed
                         }

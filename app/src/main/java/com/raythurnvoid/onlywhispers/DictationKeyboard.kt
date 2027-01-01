@@ -479,6 +479,7 @@ class DictationKeyboard : InputMethodService() {
                 } ?: googleSpeech()
             }
             currentCoroutineContext().ensureActive()
+            if (text.isEmpty()) return goBack()
             if (finish(text)) return
             waitingText = text
             showProblem(getString(R.string.text_ready), R.drawable.check)

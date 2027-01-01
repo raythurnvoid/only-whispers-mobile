@@ -8,9 +8,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
 
-/** The speech model on the phone found no words. */
-class NoWordsException : Exception()
-
 /** The sound of one take, in memory only. The phone can still write its text when the computer fails. */
 internal class TakeSound {
     private val parts = mutableListOf<ByteArray>()
@@ -58,7 +55,7 @@ internal class TakeSound {
 }
 
 /**
- * One order for both keyboards: first the computer, then this phone. Null when nothing is recorded and neither can write.
+ * One order for both keyboards: first the computer, then this phone. Null when neither can record, empty text for silence.
  * [computer] gives null when no computer answers before the recording. [recordHere] opens the microphone for this phone.
  * [onLocal] runs when this phone takes over, also from a computer that failed.
  */
@@ -100,7 +97,7 @@ internal suspend fun textFor(
             answer.await()?.let { return@supervisorScope it }
         } catch (error: Exception) {
             currentCoroutineContext().ensureActive()
-            if (error is LaptopException && error.code == "no_speech") throw error
+            if (error is LaptopException && error.code == "no_speech") return@supervisorScope ""
             problem = error
         } finally {
             limit.cancel()
@@ -116,12 +113,17 @@ internal suspend fun textFor(
             recordHere()
         }
         take.ended.await()
-        if (take.milliseconds == 0L) throw take.failure ?: problem ?: NoWordsException()
-        try {
-            PhoneSpeech.text(take).ifEmpty { throw NoWordsException() }
+        val text = try {
+            if (take.milliseconds == 0L) "" else PhoneSpeech.text(take)
         } catch (error: PhoneSpeechException) {
             throw problem ?: error
         }
+        // An empty result cannot tell us whether a failed recording lost speech.
+        if (text.isEmpty()) {
+            take.failure?.let { throw it }
+            problem?.let { throw it }
+        }
+        text
     }
 } finally {
     take.drop()

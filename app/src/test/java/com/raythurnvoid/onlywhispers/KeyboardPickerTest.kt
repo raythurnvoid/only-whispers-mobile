@@ -673,6 +673,16 @@ class KeyboardPickerTest {
         assertEquals("the user must check it", "Google heard only part of this", status)
     }
 
+    @Test fun googleTimeoutAfterWordsKeepsThePartialTextAndWarning() {
+        service(true)
+        open(false)
+        googleHears("Tomorrow morning")
+        speech.triggerOnError(SpeechRecognizer.ERROR_SPEECH_TIMEOUT)
+        clock.idle()
+        assertEquals(listOf("Tomorrow morning"), inserts)
+        assertEquals("Google heard only part of this", status)
+    }
+
     @Test fun googleEndsWithAnEmptyTextAfterItHeardWords() {
         service(true)
         open(false)
@@ -720,7 +730,18 @@ class KeyboardPickerTest {
         speech.triggerOnError(SpeechRecognizer.ERROR_NO_MATCH)
         clock.idle()
         assertEquals("nothing from the take before", emptyList<String>(), inserts)
-        assertEquals("Google heard no words", status)
+        assertEquals("no Retry for silence", 1, backs)
+    }
+
+    @Test fun googleSpeechTimeoutGoesBackWithoutWriting() {
+        service(true)
+        maranzaFoundNothing()
+        open(false)
+        googleHears()
+        speech.triggerOnError(SpeechRecognizer.ERROR_SPEECH_TIMEOUT)
+        clock.idle()
+        assertTrue(inserts.isEmpty())
+        assertEquals("no Retry for silence", 1, backs)
     }
 
     /** maranza-type searches first. Its service runs in the same process as this keyboard. */

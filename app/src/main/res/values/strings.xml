@@ -27,10 +27,8 @@
     <string name="google_language">Language unavailable.\nCheck Google’s speech languages</string>
     <string name="google_failed">Google speech failed</string>
     <string name="google_part">Google heard only part of this</string>
-    <string name="google_no_words">Google heard no words</string>
     <string name="text_ready">Tap the field to add your text</string>
     <string name="this_phone">This phone</string>
-    <string name="no_words_heard">No words heard</string>
     <string name="computers">Computers</string>
     <string name="using_computer">Using %1$s</string>
     <string name="current_computer">%1$s · Current</string>

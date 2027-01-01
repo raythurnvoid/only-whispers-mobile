@@ -79,7 +79,9 @@ The keyboard opens a native popup. List ready computers first, current first wit
 | No computer is ready in time, or it refuses before the recording. The time is 2 seconds with background checks. Any search ends after 5 seconds, also a direct one with a relay, or when a computer connects but does not take the sound | records for its own model. A computer that answers later gets no sound |
 | The connection is lost, or the computer answers `busy` or `failed`, after the recording started | lets the user speak on, then writes the text of the whole take itself |
 | No answer 10 seconds after Stop, plus one tenth of the length of the take | closes the connection without `cancelled` and writes the text itself. The computer can still finish its text and keep it in its history |
-| `no_speech` | shows it. This is an answer |
+| `no_speech` | ends dictation without writing or asking to retry |
+
+For silence, the voice service sends Maranza `onText("")`. This includes an empty phone result unless a recording or connection failed. Google speech runs in the Only Whispers keyboard. With no match or a speech timeout it returns to the previous keyboard without writing, unless it heard part of the text.
 
 Without the model, a computer that fails after the recording started ends the take with a message, see "Cancel and lost connections". The phone never sends a take again and never uses two texts for one take.
 

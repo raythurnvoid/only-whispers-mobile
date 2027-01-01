@@ -416,15 +416,21 @@ class FallbackTest(entry: String) {
 
     // Row 5
 
+    private fun silence() {
+        waitFor("silence ends the take") {
+            problem() != null || texts.isNotEmpty() || isKeyboard && ReflectionHelpers.getField<Boolean>(keyboard, "leaving")
+        }
+        assertNull("no Retry for silence", problem())
+        assertEquals("only Maranza gets an empty callback", if (isKeyboard) emptyList() else listOf(""), texts)
+    }
+
     @Test fun noWordsFromTheComputerIsAnAnswer() {
         connected { throw LaptopException("no_speech") }
         start()
         say(1)
         stop()
-        waitFor("a message") { problem() != null }
-        assertEquals("The computer heard no words", problem())
-        settle()
-        assertTrue(texts.isEmpty() && engine.heard.isEmpty())
+        silence()
+        assertTrue(engine.heard.isEmpty())
     }
 
     // Row 6
@@ -448,8 +454,10 @@ class FallbackTest(entry: String) {
         start()
         waitFor("listening") { isListening() }
         if (isKeyboard) TestRecorder.last.fail() else stop()
-        waitFor("a message") { problem() != null }
-        assertEquals(if (isKeyboard) "The microphone did not work" else "No words heard", problem())
+        if (isKeyboard) {
+            waitFor("a message") { problem() != null }
+            assertEquals("The microphone did not work", problem())
+        } else silence()
         assertEquals("never a second microphone", 1, recordings())
         assertTrue(engine.heard.isEmpty())
     }
@@ -467,6 +475,17 @@ class FallbackTest(entry: String) {
         settle()
         assertTrue(texts.isEmpty())
         assertEquals("never a second microphone", 1, recordings())
+    }
+
+    @Test fun anEmptyPhoneResultDoesNotHideALostConnection() {
+        engine.answer = { "" }
+        connected { throw LostSoundException() }
+        start()
+        say(1)
+        stop()
+        waitFor("the result") { problem() != null || texts.isNotEmpty() }
+        assertEquals("Connection lost", problem())
+        assertTrue(texts.isEmpty())
     }
 
     @Test fun aBrokenModelIsNotReady() {
@@ -490,8 +509,7 @@ class FallbackTest(entry: String) {
         waitFor("listening") { isListening() }
         say(1)
         stop()
-        waitFor("a message") { problem() != null }
-        assertEquals("No words heard", problem())
+        silence()
         assertEquals("half a second of silence before the second try, louder in the third",
             listOf(heard(1), List(8_000) { 0f } + heard(1), List(1_600) { 0.2f }), engine.heard.toList())
     }
@@ -530,7 +548,7 @@ class FallbackTest(entry: String) {
         waitFor("listening") { isListening() }
         say(100)
         stop()
-        waitFor("a message") { problem() != null }
+        silence()
         assertEquals("the same sound again", heard(100), engine.heard[2])
     }
 

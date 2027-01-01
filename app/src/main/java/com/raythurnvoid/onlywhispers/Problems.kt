@@ -20,7 +20,6 @@ fun Context.problemText(error: Exception): String = when (error) {
         if (error.connectionLost && error.laptopHasSound) R.string.lost_text_is_there else R.string.lost_look_for_text,
         error.laptop,
     )
-    is NoWordsException -> getString(R.string.no_words_heard)
     is PhoneSpeechException -> getString(R.string.failed)
     is LaptopException -> when (error.code) {
         "no_speech" -> getString(R.string.no_speech)
@@ -34,7 +33,7 @@ fun Context.problemText(error: Exception): String = when (error) {
 fun Context.canSayAgain(error: Exception): Boolean = when (error) {
     is UnknownPhoneException -> false
     // These need no computer, so no network either.
-    is MicrophoneException, is NoWordsException, is PhoneSpeechException -> true
+    is MicrophoneException, is PhoneSpeechException -> true
     is NoTextException -> !error.connectionLost || !error.laptopHasSound
     else -> localNetworkAllowed()
 }
