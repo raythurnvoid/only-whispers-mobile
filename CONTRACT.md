@@ -83,7 +83,9 @@ The keyboard opens a native popup. List ready computers first, current first wit
 | No answer 10 seconds after Stop, plus one tenth of the length of the take | closes the connection without `cancelled` and writes the text itself. The computer can still finish its text and keep it in its history |
 | `no_speech` | ends dictation without writing or asking to retry |
 
-After `onListen`, `onText("")` means silence, including an empty phone result unless a recording or connection failed. Before `onListen`, the same reply means This phone could not start. Show a message and offer Edit. Maranza must ignore blank text before sending anything to the editor. Builds before `8cc5955a7` can erase a selection. The service also shows a message for keyboards that close on empty text. Never use an early `onProblem` for this case because Maranza may start Google.
+After `onListen`, `onText("")` means silence, including an empty phone result unless a recording or connection failed. Before `onListen`, the same reply means This phone could not start. Show a message and offer Edit. The service also shows a message for keyboards that close on empty text.
+
+**Compatibility.** Install and verify Maranza from `8cc5955a7` or later before updating Only Whispers. Earlier keyboards can erase selected text when they receive an empty reply. Both carry version 4.4.6 code 4460, so check the signed APK and source revision. Recheck this requirement before a public release. Never use an early `onProblem` for this case because Maranza may start Google.
 
 Without the model, a computer that fails after the recording started ends the take with a message, see "Cancel and lost connections". The phone never sends a take again and never uses two texts for one take.
 
