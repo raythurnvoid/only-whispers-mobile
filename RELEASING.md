@@ -29,6 +29,8 @@ if ($LASTEXITCODE) { throw 'Build or tests failed.' }
 
 3. Check the signed APK and push the same commit to public `main`.
    Run the release script once. Add `-DraftOnly` to leave a verified draft.
+   `main` can have newer commits by then. In that case run the script from current `main` and add
+   `-Checkout <folder>` with a clean checkout of the commit in the APK.
 
 ```powershell
 ./scripts/release-android.ps1 -Apk $apk -BuildTools $tools -Notes "$out/notes.md"

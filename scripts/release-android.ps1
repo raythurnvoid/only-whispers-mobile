@@ -3,11 +3,13 @@ param(
   [Parameter(Mandatory)][string]$Apk,
   [Parameter(Mandatory)][string]$BuildTools,
   [Parameter(Mandatory)][string]$Notes,
+  # The checkout of the commit in the APK, when it is not the one of this script.
+  [string]$Checkout = (Split-Path -Parent $PSScriptRoot),
   [switch]$DraftOnly
 )
 $ErrorActionPreference = 'Stop'
 $repo = 'raythurnvoid/only-whispers-mobile'
-$root = Split-Path -Parent $PSScriptRoot
+$root = (Resolve-Path -LiteralPath $Checkout).Path
 $apk = (Resolve-Path -LiteralPath $Apk).Path
 $notes = (Resolve-Path -LiteralPath $Notes).Path
 
@@ -53,8 +55,8 @@ if ($source -notmatch "(?m)^\s*revision: `"$head`"\s*$") { throw 'The APK was no
 $local = git -C $root tag --list $tag
 if ($LASTEXITCODE -or $local) { throw 'Tag already exists locally.' }
 if ((Invoke-ReleaseGh api "repos/$repo" --jq .visibility) -ne 'public' -or
-    (Invoke-ReleaseGh api "repos/$repo/git/ref/heads/main" --jq .object.sha) -ne $head) {
-  throw 'Expected the tip of public main.'
+    (Invoke-ReleaseGh api "repos/$repo/compare/$head...main" --jq .status) -notin 'identical', 'ahead') {
+  throw 'Expected a commit of public main.'
 }
 $tags = Invoke-ReleaseGh api "repos/$repo/git/matching-refs/tags/$tag" --jq '.[].ref'
 $releases = Invoke-ReleaseGh api "repos/$repo/releases?per_page=100" --paginate --jq '.[] | [.tag_name,.draft] | @tsv'
