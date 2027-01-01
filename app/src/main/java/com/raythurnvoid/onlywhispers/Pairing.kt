@@ -136,7 +136,29 @@ class Pairing(context: Context) {
     fun remove(id: String): Boolean = synchronized(saved) {
         val remaining = laptops().filter { it.id != id }
         save(if (remaining.size == 1) listOf(remaining.first().copy(selected = true, keyboard = true)) else remaining)
+            .also { removed -> if (removed) changeWords { it.remove(id) } }
     }
+
+    /** Words from maranza-type that this computer does not have yet. */
+    internal fun words(laptop: PairedLaptop): List<String> {
+        val words = JSONObject(String(read("words") ?: return emptyList())).optJSONArray(laptop.id) ?: return emptyList()
+        return List(words.length()) { words.getString(it) }
+    }
+
+    /** Keeps the word for every paired computer. */
+    internal fun addWord(word: String): Boolean = synchronized(saved) {
+        val laptops = laptops()
+        if (laptops.isEmpty() || !validSpelling(word, batch = false)) return false
+        changeWords { all -> for (laptop in laptops) all.put(laptop.id, JSONArray((words(laptop) + word).distinct())) }
+    }
+
+    internal fun removeWords(laptop: PairedLaptop, sent: List<String>) = synchronized(saved) {
+        val left = words(laptop) - sent.toSet()
+        changeWords { if (left.isEmpty()) it.remove(laptop.id) else it.put(laptop.id, JSONArray(left)) }
+    }
+
+    private fun changeWords(change: (JSONObject) -> Unit): Boolean =
+        write("words", JSONObject(read("words")?.let(::String) ?: "{}").also(change).toString().toByteArray())
 
     private fun save(laptops: List<PairedLaptop>): Boolean =
         write("laptops", JSONArray(laptops.map { it.toJson() }).toString().toByteArray())

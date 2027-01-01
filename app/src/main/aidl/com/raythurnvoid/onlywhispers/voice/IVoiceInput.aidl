@@ -19,4 +19,6 @@ interface IVoiceInput {
     Bundle computers();
     /** Positions in the list above, first choice first. Applies to the next dictation. */
     boolean setComputerOrder(String revision, in int[] order);
+    /** Adds a word to the Dictionary of the paired computers, now or when one is reachable. False: not accepted. */
+    boolean addWord(String word);
 }

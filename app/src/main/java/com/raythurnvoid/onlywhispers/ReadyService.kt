@@ -29,11 +29,15 @@ import kotlinx.coroutines.launch
 class ReadyService : Service() {
     private val scope = MainScope()
     private val prepare: suspend (Context, ReadyComputers) -> Unit = Laptop.Companion::prepare
+    private val connect: suspend (Context, Pairing, PairedLaptop) -> LibraryControl = { context, pairing, laptop ->
+        Library.connect(context, pairing, listOf(laptop))
+    }
     private val network by lazy { getSystemService(ConnectivityManager::class.java) }
     private val saved by lazy { getSharedPreferences("pairing", MODE_PRIVATE) }
     private var checking: Job? = null
     private var ready: ReadyComputers? = null
     private var link: Pair<Network, LinkProperties?>? = null
+    private var online = emptyList<PairedLaptop>()
 
     private val screen = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) = refresh()
@@ -109,6 +113,7 @@ class ReadyService : Service() {
         checking?.cancel()
         ready = null
         choices.value = emptyList()
+        online = emptyList()
         link = active
         if (!allowed) return stopSelf()
         if (!awake || active == null) {
@@ -120,6 +125,9 @@ class ReadyService : Service() {
             if (ready !== this) return@ReadyComputers
             status.value = state
             choices.value = laptopsForMenu()
+            val before = online.map { it.id }
+            online = this.laptops.filter { state(it.id) == ReadyComputers.State.READY }
+            sendWords(online.filter { it.id !in before })
             val id = replacement()
             if (id != null && !Pairing(this@ReadyService).select(id, automatic = true)) {
                 Toast.makeText(this@ReadyService, R.string.choice_failed, Toast.LENGTH_SHORT).show()
@@ -135,6 +143,11 @@ class ReadyService : Service() {
                 failed()
             }
         }
+    }
+
+    private fun sendWords(laptops: List<PairedLaptop>) {
+        val pairing = Pairing(this)
+        for (laptop in laptops) scope.launch { WaitingWords.send(pairing, laptop) { connect(this@ReadyService, pairing, it) } }
     }
 
     override fun onDestroy() {
@@ -176,6 +189,12 @@ class ReadyService : Service() {
         fun prepare(context: Context) {
             current?.recheck()
             if (!state(context).getBoolean(STOPPED, false) && Pairing(context).laptops().isNotEmpty()) start(context)
+        }
+
+        /** maranza-type added a word. This can be the first call after the app was closed. */
+        fun sendWords(context: Context) {
+            prepare(context)
+            running?.run { sendWords(online) }
         }
 
         private fun state(context: Context) = context.getSharedPreferences("ready", MODE_PRIVATE)

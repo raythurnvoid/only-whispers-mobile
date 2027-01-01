@@ -104,6 +104,7 @@ sends audio or text to online services.
 The speech model on your phone sends nothing. The app downloads it from Hugging Face.
 A recording stays in memory only until its text is there.
 Recordings, edits, word changes and files you import stay with the computer shown in Home.
+Words you add in maranza-type can also go to the Dictionary of every paired computer. Until then they wait encrypted on the phone.
 Pairing details are encrypted on the phone. Text you copy goes to Android's clipboard.
 
 ## Update

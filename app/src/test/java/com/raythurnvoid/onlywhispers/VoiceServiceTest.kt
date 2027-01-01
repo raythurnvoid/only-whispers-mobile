@@ -98,6 +98,7 @@ class VoiceServiceTest {
     @Test fun onlyTheSignedKeyboardMayUseIt() {
         var used = false
         connect { _, _ -> used = true; null }
+        Pairing(app).add(studio)
         for ((name, signer) in listOf("other.keyboard" to certificate, keyboard to "00".repeat(32))) {
             caller(name, signer)
             assertThrows(SecurityException::class.java) { voice.start(callback) }
@@ -105,8 +106,10 @@ class VoiceServiceTest {
             assertThrows(SecurityException::class.java) { voice.cancel() }
             assertThrows(SecurityException::class.java) { voice.computers() }
             assertThrows(SecurityException::class.java) { voice.setComputerOrder("", intArrayOf()) }
+            assertThrows(SecurityException::class.java) { voice.addWord("Kiita") }
         }
         clock.idle()
+        assertTrue("a stranger added a word", Pairing(app).words(studio).isEmpty())
         assertFalse("a stranger reached the computer", used)
         caller()
         voice.start(callback)
@@ -208,6 +211,37 @@ class VoiceServiceTest {
         voice.start(callback)
         clock.idle()
         assertEquals(listOf("problem ${app.getString(R.string.lost_say_again)} ${app.canSayAgain(LostSoundException())}"), calls)
+    }
+
+    @Test fun aWordCanBeTheFirstCallAndTheKeyboardCanDisconnectAtOnce() {
+        caller()
+        shadowOf(app).grantPermissions(android.Manifest.permission.ACCESS_LOCAL_NETWORK)
+        assertFalse("no computer to keep it for", voice.addWord("Kiita"))
+        Pairing(app).add(studio)
+        for (word in listOf("", " ", "one,two", "one\ntwo")) assertFalse(voice.addWord(word))
+        assertTrue(voice.addWord("Kiita"))
+        assertEquals("saved before the answer", listOf("Kiita"), Pairing(app).words(studio))
+        clock.idle()
+        owner.destroy()
+        clock.idle()
+        assertEquals("look for the computer now", ReadyService::class.java.name,
+            shadowOf(app).nextStartedService?.component?.className)
+        assertEquals(listOf("Kiita"), Pairing(app).words(studio))
+    }
+
+    @Test fun aWordDoesNotUndoStopInTheNotification() {
+        caller()
+        shadowOf(app).grantPermissions(android.Manifest.permission.ACCESS_LOCAL_NETWORK)
+        Pairing(app).add(studio)
+        Robolectric.buildService(ReadyService::class.java).create().get()
+            .onStartCommand(Intent().setAction("stop"), 0, 1)
+        assertTrue(voice.addWord("Kiita"))
+        clock.idle()
+        assertNull("the user stopped the checks", shadowOf(app).nextStartedService)
+        voice.prepare()
+        clock.idle()
+        assertNull("still stopped", shadowOf(app).nextStartedService)
+        assertEquals(listOf("Kiita"), Pairing(app).words(studio))
     }
 
     @Test fun openingTheKeyboardDoesNotUndoStopInTheNotification() {

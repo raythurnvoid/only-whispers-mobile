@@ -85,6 +85,14 @@ class VoiceService : Service() {
                 work?.cancel()
             }
         }
+
+        /** The word is saved before this returns. The keyboard can disconnect at once. */
+        override fun addWord(word: String): Boolean {
+            checkCaller()
+            if (!Pairing(this@VoiceService).addWord(word)) return false
+            scope.launch { ReadyService.sendWords(this@VoiceService) }
+            return true
+        }
     }
 
     override fun onCreate() {
